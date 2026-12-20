@@ -1,0 +1,26 @@
+[project]
+name = "sdlc-platform"
+version = "0.1.0"
+description = "Методика и инструменты для создания требований к ПО: классификация типов, каталог шагов, правила тест-дизайна, гейты. Правила поставляются с пакетом и одинаковы для всех проектов."
+readme = "README.md"
+requires-python = ">=3.14,<3.15"
+license = "Apache-2.0"
+authors = [{ name = "Dmitry Khilko" }]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/dmitrykhilko/sdlc-platform"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sdlc_platform"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/sdlc_platform/rules" = "sdlc_platform/rules"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
