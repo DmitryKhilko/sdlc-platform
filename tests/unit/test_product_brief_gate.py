@@ -4,6 +4,7 @@ from sdlc_platform.product_brief_gate import (
     check_primary_document,
     check_primary_document_markdown_parse,
     check_primary_document_readable,
+    check_primary_document_title,
     check_supplementary_materials,
 )
 
@@ -198,3 +199,75 @@ def test_primary_document_markdown_parse_error(tmp_path, monkeypatch):
     assert result["check_id"] == "PBIQG-STR-004"
     assert result["status"] == "FAIL"
     assert "Simulated parser failure" in result["message"]
+
+
+# STR-005: проверка обязательного заголовка документа.
+
+def test_primary_document_title_valid(tmp_path):
+    create_primary_document(
+        tmp_path,
+        """\
+        # Бизнес-бриф продукта
+
+        ## 1. Общая информация о продукте
+
+        Текст раздела.
+        """,
+    )
+
+    result = check_primary_document_title(tmp_path)
+
+    assert result["check_id"] == "PBIQG-STR-005"
+    assert result["status"] == "PASS"
+
+
+def test_primary_document_title_missing(tmp_path):
+    create_primary_document(
+        tmp_path,
+        "## 1. Общая информация о продукте",
+    )
+
+    result = check_primary_document_title(tmp_path)
+
+    assert result["status"] == "FAIL"
+
+
+def test_primary_document_title_wrong(tmp_path):
+    create_primary_document(
+        tmp_path,
+        "# Неверное название",
+    )
+
+    result = check_primary_document_title(tmp_path)
+
+    assert result["status"] == "FAIL"
+
+
+def test_primary_document_title_duplicate(tmp_path):
+    create_primary_document(
+        tmp_path,
+        """\
+        # Бизнес-бриф продукта
+
+        # Бизнес-бриф продукта
+        """,
+    )
+
+    result = check_primary_document_title(tmp_path)
+
+    assert result["status"] == "FAIL"
+
+
+def test_primary_document_title_additional_h1(tmp_path):
+    create_primary_document(
+        tmp_path,
+        """\
+        # Бизнес-бриф продукта
+
+        # Дополнительный заголовок
+        """,
+    )
+
+    result = check_primary_document_title(tmp_path)
+
+    assert result["status"] == "FAIL"

@@ -8,6 +8,10 @@ STR_001 = "PBIQG-STR-001"
 STR_002 = "PBIQG-STR-002"
 STR_003 = "PBIQG-STR-003"
 STR_004 = "PBIQG-STR-004"
+STR_005 = "PBIQG-STR-005"
+
+
+PRIMARY_DOCUMENT_TITLE = "Бизнес-бриф продукта"
 
 
 # Относительный путь к основному бизнес-брифу внутри проекта.
@@ -93,6 +97,54 @@ def check_primary_document_markdown_parse(project_root: Path) -> dict:
         "check_id": STR_004,
         "status": "PASS",
         "message": "Primary business brief was parsed successfully as Markdown.",
+        "path": PRIMARY_DOCUMENT_PATH.as_posix(),
+    }
+
+def check_primary_document_title(project_root: Path) -> dict:
+    """Проверяет наличие единственного обязательного заголовка H1."""
+
+    brief_path = project_root / PRIMARY_DOCUMENT_PATH
+
+    try:
+        # Читаем документ и разбираем его как Markdown.
+        markdown_text = brief_path.read_text(encoding="utf-8")
+        tokens = MarkdownIt().parse(markdown_text)
+
+    except Exception as error:
+        return {
+            "check_id": STR_005,
+            "status": "FAIL",
+            "message": f"Primary business brief title cannot be checked: {error}",
+            "path": PRIMARY_DOCUMENT_PATH.as_posix(),
+        }
+
+    # Собираем текст всех заголовков первого уровня.
+    h1_titles = []
+
+    for index, token in enumerate(tokens):
+        if token.type == "heading_open" and token.tag == "h1":
+            inline_token = tokens[index + 1]
+
+            if inline_token.type == "inline":
+                h1_titles.append(inline_token.content)
+
+    # Проверяем, что H1 ровно один и его текст соответствует эталону.
+    if h1_titles != [PRIMARY_DOCUMENT_TITLE]:
+        return {
+            "check_id": STR_005,
+            "status": "FAIL",
+            "message": (
+                "Primary business brief must contain exactly one H1 "
+                f"with the title '{PRIMARY_DOCUMENT_TITLE}'. "
+                f"Found: {h1_titles}"
+            ),
+            "path": PRIMARY_DOCUMENT_PATH.as_posix(),
+        }
+
+    return {
+        "check_id": STR_005,
+        "status": "PASS",
+        "message": "Primary business brief has the required H1 title.",
         "path": PRIMARY_DOCUMENT_PATH.as_posix(),
     }
 
