@@ -1,6 +1,8 @@
 from textwrap import dedent
+
 from sdlc_platform.product_brief_gate import (
     check_primary_document,
+    check_primary_document_markdown_parse,
     check_primary_document_readable,
     check_supplementary_materials,
 )
@@ -17,8 +19,6 @@ def create_primary_document(project_root, content):
     brief.write_text(dedent(content).strip(), encoding="utf-8")
 
     return brief
-
-
 
 # STR-001: проверка наличия основного бизнес-брифа.
 
@@ -154,3 +154,47 @@ def test_material_outside_project_is_not_accessed(tmp_path):
 
     assert result["status"] == "FAIL"
     assert result["unavailable"] == ["../external.md"]
+
+# STR-004: проверка возможности разбора Markdown.
+
+def test_primary_document_markdown_parse(tmp_path):
+    create_primary_document(
+        tmp_path,
+        """
+        # Бизнес-бриф продукта
+
+        Обычный текст.
+
+        - Первый пункт
+        - Второй пункт
+
+        | Параметр | Значение |
+        | --- | --- |
+        | Операция | Сложение |
+        """,
+    )
+
+    result = check_primary_document_markdown_parse(tmp_path)
+
+    assert result["check_id"] == "PBIQG-STR-004"
+    assert result["status"] == "PASS"
+
+
+def test_primary_document_markdown_parse_error(tmp_path, monkeypatch):
+    create_primary_document(tmp_path, "# Бизнес-бриф продукта")
+
+    # Имитируем критический сбой Markdown-парсера.
+    class FailingMarkdownParser:
+        def parse(self, markdown_text):
+            raise RuntimeError("Simulated parser failure")
+
+    monkeypatch.setattr(
+        "sdlc_platform.product_brief_gate.MarkdownIt",
+        FailingMarkdownParser,
+    )
+
+    result = check_primary_document_markdown_parse(tmp_path)
+
+    assert result["check_id"] == "PBIQG-STR-004"
+    assert result["status"] == "FAIL"
+    assert "Simulated parser failure" in result["message"]

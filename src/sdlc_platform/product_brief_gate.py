@@ -1,15 +1,18 @@
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
-from markdown_it import MarkdownIt
 
+from markdown_it import MarkdownIt
 
 # Постоянные идентификаторы проверок Product Brief Input Quality Gate.
 STR_001 = "PBIQG-STR-001"
 STR_002 = "PBIQG-STR-002"
 STR_003 = "PBIQG-STR-003"
+STR_004 = "PBIQG-STR-004"
+
 
 # Относительный путь к основному бизнес-брифу внутри проекта.
 PRIMARY_DOCUMENT_PATH = Path("docs/common/business-brief.md")
+
 
 # Допустимые форматы дополнительных материалов в MVP.
 SUPPORTED_MATERIAL_FORMATS = {".md", ".png"}
@@ -35,7 +38,6 @@ def check_primary_document(project_root: Path) -> dict:
         "message": "Primary business brief exists.",
         "path": PRIMARY_DOCUMENT_PATH.as_posix(),
     }
-
 
 def check_primary_document_readable(project_root: Path) -> dict:
     """Проверяет возможность чтения основного бизнес-брифа в UTF-8."""
@@ -69,6 +71,30 @@ def check_primary_document_readable(project_root: Path) -> dict:
         "path": PRIMARY_DOCUMENT_PATH.as_posix(),
     }
 
+def check_primary_document_markdown_parse(project_root: Path) -> dict:
+    """Проверяет возможность разбора основного бизнес-брифа как Markdown."""
+
+    brief_path = project_root / PRIMARY_DOCUMENT_PATH
+
+    try:
+        # Читаем документ и передаём его Markdown-парсеру.
+        markdown_text = brief_path.read_text(encoding="utf-8")
+        MarkdownIt().parse(markdown_text)
+
+    except Exception as error:
+        return {
+            "check_id": STR_004,
+            "status": "FAIL",
+            "message": f"Primary business brief cannot be parsed as Markdown: {error}",
+            "path": PRIMARY_DOCUMENT_PATH.as_posix(),
+        }
+
+    return {
+        "check_id": STR_004,
+        "status": "PASS",
+        "message": "Primary business brief was parsed successfully as Markdown.",
+        "path": PRIMARY_DOCUMENT_PATH.as_posix(),
+    }
 
 def check_supplementary_materials(project_root: Path) -> dict:
     """Проверяет доступность локальных дополнительных материалов."""
