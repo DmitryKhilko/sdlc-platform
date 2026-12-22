@@ -1,5 +1,6 @@
 {
     "editor.rulers": [
         120
-    ]
+    ],
+    "files.encoding": "utf8"
 }
