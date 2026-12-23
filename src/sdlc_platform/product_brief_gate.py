@@ -9,9 +9,29 @@ STR_002 = "PBIQG-STR-002"
 STR_003 = "PBIQG-STR-003"
 STR_004 = "PBIQG-STR-004"
 STR_005 = "PBIQG-STR-005"
+STR_006 = "PBIQG-STR-006"
 
 
 PRIMARY_DOCUMENT_TITLE = "Бизнес-бриф продукта"
+
+
+REQUIRED_SECTIONS = (
+    "1. Общая информация о продукте",
+    "2. Бизнес-проблема / возможность",
+    "3. Видение продукта",
+    "4. Бизнес-цели",
+    "5. Критерии успеха",
+    "6. Заинтересованные стороны и пользователи",
+    "7. Бизнес-контекст и процессы",
+    "8. Возможности продукта",
+    "9. Бизнес-правила и терминология",
+    "10. Ограничения",
+    "11. Предположения и зависимости",
+    "12. Риски и опасения",
+    "13. Приоритеты и границы первой версии",
+    "14. Исходные материалы и дополнительные сведения",
+)
+OPTIONAL_SECTION = "15. Свободные заметки сотрудника"
 
 
 # Относительный путь к основному бизнес-брифу внутри проекта.
@@ -147,6 +167,45 @@ def check_primary_document_title(project_root: Path) -> dict:
         "message": "Primary business brief has the required H1 title.",
         "path": PRIMARY_DOCUMENT_PATH.as_posix(),
     }
+
+
+def check_primary_document_sections(project_root: Path) -> dict:
+    """Проверяет состав, порядок и уровень вложенности разделов H2."""
+
+    brief_path = project_root / PRIMARY_DOCUMENT_PATH
+    result = {
+        "check_id": STR_006,
+        "path": PRIMARY_DOCUMENT_PATH.as_posix(),
+        "status": "FAIL",
+    }
+
+    try:
+        tokens = MarkdownIt().parse(brief_path.read_text(encoding="utf-8"))
+    except Exception as error:
+        return {**result, "message": f"Primary business brief sections cannot be checked: {error}"}
+
+    sections = []
+    for index, token in enumerate(tokens):
+        if token.type != "heading_open" or token.tag != "h2":
+            continue
+
+        title = tokens[index + 1].content
+        if token.level != 0:
+            return {**result, "message": f"Nested H2 is not allowed: {title}"}
+        sections.append(title)
+
+    # Сравнение всей последовательности сохраняет порядок и выявляет повторы.
+    if tuple(sections) not in (REQUIRED_SECTIONS, REQUIRED_SECTIONS + (OPTIONAL_SECTION,)):
+        return {
+            **result,
+            "message": (
+                f"Expected H2 sections: {list(REQUIRED_SECTIONS)}. "
+                f"Optional final H2: {OPTIONAL_SECTION}. Found: {sections}"
+            ),
+        }
+
+    return {**result, "status": "PASS", "message": "Primary business brief has the required H2 sections."}
+
 
 def check_supplementary_materials(project_root: Path) -> dict:
     """Проверяет доступность локальных дополнительных материалов."""

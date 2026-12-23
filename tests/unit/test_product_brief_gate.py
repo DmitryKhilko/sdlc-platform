@@ -1,9 +1,12 @@
 from textwrap import dedent
 
+import pytest
+
 from sdlc_platform.product_brief_gate import (
     check_primary_document,
     check_primary_document_markdown_parse,
     check_primary_document_readable,
+    check_primary_document_sections,
     check_primary_document_title,
     check_supplementary_materials,
 )
@@ -271,3 +274,63 @@ def test_primary_document_title_additional_h1(tmp_path):
     result = check_primary_document_title(tmp_path)
 
     assert result["status"] == "FAIL"
+
+
+# STR-006: эталонные заголовки из спецификации бизнес-брифа.
+REQUIRED_H2 = [
+    "## 1. Общая информация о продукте",
+    "## 2. Бизнес-проблема / возможность",
+    "## 3. Видение продукта",
+    "## 4. Бизнес-цели",
+    "## 5. Критерии успеха",
+    "## 6. Заинтересованные стороны и пользователи",
+    "## 7. Бизнес-контекст и процессы",
+    "## 8. Возможности продукта",
+    "## 9. Бизнес-правила и терминология",
+    "## 10. Ограничения",
+    "## 11. Предположения и зависимости",
+    "## 12. Риски и опасения",
+    "## 13. Приоритеты и границы первой версии",
+    "## 14. Исходные материалы и дополнительные сведения",
+]
+NOTES_H2 = "## 15. Свободные заметки сотрудника"
+
+
+@pytest.mark.parametrize(
+    ("headings", "status"),
+    [
+        pytest.param(REQUIRED_H2, "PASS", id="required"),
+        pytest.param(REQUIRED_H2 + [NOTES_H2], "PASS", id="with-notes"),
+        pytest.param(REQUIRED_H2[:4] + REQUIRED_H2[5:], "FAIL", id="missing"),
+        pytest.param(
+            REQUIRED_H2[:4] + ["## 5. Показатели успеха"] + REQUIRED_H2[5:], "FAIL", id="wrong-title"
+        ),
+        pytest.param(REQUIRED_H2 + ["## Приложение"], "FAIL", id="extra"),
+        pytest.param(REQUIRED_H2[:5] + REQUIRED_H2[4:], "FAIL", id="duplicate"),
+        pytest.param(
+            REQUIRED_H2[:4] + REQUIRED_H2[4:6][::-1] + REQUIRED_H2[6:], "FAIL", id="swapped"
+        ),
+        pytest.param(
+            REQUIRED_H2[:4] + ["## 16. Критерии успеха"] + REQUIRED_H2[5:], "FAIL", id="wrong-number"
+        ),
+        pytest.param(REQUIRED_H2[:-1] + [NOTES_H2, REQUIRED_H2[-1]], "FAIL", id="misplaced-notes"),
+        pytest.param(REQUIRED_H2 + [NOTES_H2, NOTES_H2], "FAIL", id="duplicate-notes"),
+        pytest.param(
+            REQUIRED_H2[:4] + ["> ## 5. Критерии успеха"] + REQUIRED_H2[5:], "FAIL", id="nested"
+        ),
+    ],
+)
+def test_primary_document_sections(tmp_path, headings, status):
+    create_primary_document(tmp_path, "\n\n".join(["# Бизнес-бриф продукта", *headings]))
+
+    result = check_primary_document_sections(tmp_path)
+
+    assert result["check_id"] == "PBIQG-STR-006"
+    assert result["status"] == status
+    assert result["path"] == "docs/common/business-brief.md"
+    if "> ## 5. Критерии успеха" in headings:
+        assert "Nested H2" in result["message"]
+        assert "5. Критерии успеха" in result["message"]
+    elif status == "FAIL":
+        assert "Optional final H2: 15. Свободные заметки сотрудника" in result["message"]
+        assert f"Found: {[heading[3:] for heading in headings]}" in result["message"]
