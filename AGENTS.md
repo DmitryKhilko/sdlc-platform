@@ -12,7 +12,9 @@
 
 Стратегические цели, принципы и границы зафиксированы в
 [vision-and-scope.md](docs/project/vision-and-scope.md); целевая методология — в
-[sdlc-methodology.md](docs/methodology/sdlc-methodology.md). Учитывай относящиеся к задаче риски и меры из
+[sdlc-methodology.md](docs/methodology/sdlc-methodology.md). Целевой жизненный цикл продукта описан в
+[product-lifecycle-workflow.md](docs/methodology/product-lifecycle-workflow.md); каталог фичей платформы — в
+[feature-catalog.md](docs/project/feature-catalog.md). Учитывай относящиеся к задаче риски и меры из
 [risk-register.md](docs/project/risk-register.md).
 Методология редакции 0.2 согласована владельцем проекта 24 декабря 2026 года.
 При выборе решений соблюдай стратегические принципы из vision-and-scope.md, включая Specification-first,

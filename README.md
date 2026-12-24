@@ -17,6 +17,8 @@
 - [Видение, принципы и границы](docs/project/vision-and-scope.md).
 - [Реестр стратегических рисков](docs/project/risk-register.md).
 - [Методология SDLC и дорожная карта](docs/methodology/sdlc-methodology.md).
+- [Целевой жизненный цикл продукта](docs/methodology/product-lifecycle-workflow.md).
+- [Каталог функциональных возможностей платформы](docs/project/feature-catalog.md).
 - [Спецификация PBIQG](docs/methodology/product-brief-input-quality-gate.md).
 - [Состояние реализации](docs/project/implementation-status.md).
 - [Порядок разработки](docs/project/development-workflow.md) и [правила ИИ-агентов](AGENTS.md).
