@@ -5,9 +5,12 @@
 Дополнительные поля результата определены паспортом конкретной проверки.
 """
 
+from codecs import BOM_UTF8
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
+from uuid import UUID
 
+import yaml
 from markdown_it import MarkdownIt
 
 # Постоянные идентификаторы проверок Product Brief Input Quality Gate.
@@ -42,11 +45,103 @@ OPTIONAL_SECTION = "15. Свободные заметки сотрудника"
 
 
 # Относительный путь к основному бизнес-брифу внутри проекта.
-PRIMARY_DOCUMENT_PATH = Path("docs/common/business-brief.md")
+PRIMARY_DOCUMENT_PATH = Path("docs/requirements/business-context/business-brief.md")
 
 
 # Допустимые форматы дополнительных материалов в MVP.
 SUPPORTED_MATERIAL_FORMATS = {".md", ".png"}
+
+# Обязательные ключи YAML front matter продуктового брифа.
+REQUIRED_METADATA_FIELDS = {"id", "title", "type", "status", "summary"}
+
+
+# ---------------------------------------------------------------------------
+# Общий механизм чтения и разбора бизнес-брифа
+# ---------------------------------------------------------------------------
+
+def _read_primary_document(project_root: Path) -> str:
+    """Читает бриф строго в UTF-8 без BOM и приводит переводы строк к LF."""
+
+    data = (project_root / PRIMARY_DOCUMENT_PATH).read_bytes()
+    if data.startswith(BOM_UTF8):
+        raise ValueError("Primary business brief contains a UTF-8 BOM.")
+    return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _read_brief_parts(project_root: Path) -> tuple[str, str]:
+    """Возвращает исходные YAML и Markdown без разделителей front matter.
+
+    Проверяет только физические границы блока; валидность полей проверяет
+    STR-004. Строки Markdown сохраняются без удаления пробелов.
+    """
+
+    lines = _read_primary_document(project_root).split("\n")
+    if lines[0] != "---":
+        raise ValueError("YAML front matter must start with '---' on the first line.")
+    try:
+        closing_index = lines.index("---", 1)
+    except ValueError:
+        raise ValueError("YAML front matter has no closing '---' delimiter.") from None
+    return "\n".join(lines[1:closing_index]), "\n".join(lines[closing_index + 1:])
+
+
+class _UniqueKeySafeLoader(yaml.SafeLoader):
+    """Безопасный загрузчик PyYAML, запрещающий перезапись повторных ключей."""
+
+    def construct_mapping(self, node, deep=False):
+        """Создаёт mapping, отклоняя дубли до присвоения значения ключу."""
+
+        if not isinstance(node, yaml.MappingNode):
+            return super().construct_mapping(node, deep=deep)
+
+        mapping = {}
+        for key_node, value_node in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            if key in mapping:
+                raise ValueError(f"Duplicate YAML key: {key!r}")
+            mapping[key] = self.construct_object(value_node, deep=deep)
+        return mapping
+
+
+def _load_front_matter(yaml_text: str) -> dict:
+    """Безопасно разбирает YAML и требует корневой mapping без повторов."""
+
+    metadata = yaml.load(yaml_text, Loader=_UniqueKeySafeLoader)
+    if not isinstance(metadata, dict):
+        raise ValueError("YAML front matter must be a mapping.")
+    return metadata
+
+
+def _validate_metadata(metadata: dict) -> None:
+    """Проверяет ровно пять строковых полей и их формальные значения."""
+
+    missing = REQUIRED_METADATA_FIELDS - metadata.keys()
+    unknown = metadata.keys() - REQUIRED_METADATA_FIELDS
+    if missing or unknown:
+        raise ValueError(
+            f"Invalid YAML fields. Missing: {sorted(missing)}. "
+            f"Unknown: {sorted(map(repr, unknown))}."
+        )
+
+    for field, value in metadata.items():
+        if not isinstance(value, str):
+            raise ValueError(f"YAML field '{field}' must be a string.")
+
+    try:
+        identifier = UUID(metadata["id"])
+    except ValueError:
+        raise ValueError("YAML field 'id' must be a canonical lowercase UUIDv7.") from None
+    if identifier.version != 7 or str(identifier) != metadata["id"]:
+        raise ValueError("YAML field 'id' must be a canonical lowercase UUIDv7.")
+
+    if metadata["title"] != PRIMARY_DOCUMENT_TITLE:
+        raise ValueError(f"YAML field 'title' must be '{PRIMARY_DOCUMENT_TITLE}'.")
+    if metadata["type"] != "product-brief":
+        raise ValueError("YAML field 'type' must be 'product-brief'.")
+    if metadata["status"] not in {"draft", "active"}:
+        raise ValueError("YAML field 'status' must be 'draft' or 'active'.")
+    if not metadata["summary"].strip():
+        raise ValueError("YAML field 'summary' must not be empty or whitespace-only.")
 
 
 # ---------------------------------------------------------------------------
@@ -82,17 +177,13 @@ def check_primary_document(project_root: Path) -> dict:
 # ---------------------------------------------------------------------------
 
 def check_primary_document_readable(project_root: Path) -> dict:
-    """Проверяет, что основной бизнес-бриф читается в кодировке UTF-8.
+    """Проверяет успешное чтение и декодирование UTF-8 без начального BOM.
 
-    Некорректная кодировка и ошибки чтения приводят к FAIL. Отсутствие BOM
-    в текущей реализации отдельно не контролируется.
+    Наличие и содержание YAML front matter не относятся к STR-002.
     """
 
-    brief_path = project_root / PRIMARY_DOCUMENT_PATH
-
     try:
-        brief_path.read_text(encoding="utf-8")
-
+        _read_primary_document(project_root)
     except UnicodeDecodeError:
         return {
             "check_id": STR_002,
@@ -100,8 +191,7 @@ def check_primary_document_readable(project_root: Path) -> dict:
             "message": "Primary business brief is not valid UTF-8.",
             "path": PRIMARY_DOCUMENT_PATH.as_posix(),
         }
-
-    except OSError as error:
+    except (OSError, ValueError) as error:
         return {
             "check_id": STR_002,
             "status": "FAIL",
@@ -112,7 +202,7 @@ def check_primary_document_readable(project_root: Path) -> dict:
     return {
         "check_id": STR_002,
         "status": "PASS",
-        "message": "Primary business brief is readable as UTF-8.",
+        "message": "Primary business brief is readable as UTF-8 without BOM.",
         "path": PRIMARY_DOCUMENT_PATH.as_posix(),
     }
 
@@ -124,28 +214,26 @@ def check_primary_document_readable(project_root: Path) -> dict:
 def check_supplementary_materials(project_root: Path) -> dict:
     """Проверяет доступность локальных материалов, указанных в брифе.
 
-    Учитывает обычные Markdown-ссылки и изображения; внешние ссылки
-    игнорируются. Для локальных материалов проверяет формат, границы
-    репозитория, наличие и возможность чтения файла. Результат содержит
+    Учитывает обычные ссылки и изображения только в Markdown-части;
+    ссылки в YAML front matter и внешние URL игнорируются.
+    Для локальных материалов проверяет формат, границы репозитория,
+    наличие и возможность чтения файла. Результат содержит
     список недоступных или неподдерживаемых ссылок.
     """
 
-    brief_path = project_root / PRIMARY_DOCUMENT_PATH
-
-    # Поиск ограничен ссылками непосредственно из основного брифа.
+    # STR-004 проверяет корректность YAML; здесь интересует только Markdown.
     try:
-        markdown_text = brief_path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as error:
+        _, markdown_text = _read_brief_parts(project_root)
+        tokens = MarkdownIt().parse(markdown_text)
+    except Exception as error:
         return {
             "check_id": STR_003,
             "status": "FAIL",
-            "message": f"Cannot read primary business brief: {error}",
+            "message": f"Cannot read or parse primary business brief Markdown: {error}",
             "unavailable": [],
         }
 
     # Из inline-токенов парсера извлекаются адреса ссылок и изображений.
-    tokens = MarkdownIt().parse(markdown_text)
-
     material_links = []
 
     for token in tokens:
@@ -165,7 +253,11 @@ def check_supplementary_materials(project_root: Path) -> dict:
     unavailable = []
 
     for link in material_links:
-        parsed_link = urlsplit(link)
+        try:
+            parsed_link = urlsplit(link)
+        except ValueError:
+            unavailable.append(link)
+            continue
 
         # Внешние ссылки не являются материалами проектного репозитория.
         if parsed_link.scheme or parsed_link.netloc:
@@ -185,25 +277,18 @@ def check_supplementary_materials(project_root: Path) -> dict:
             unavailable.append(link)
             continue
 
-        # Относительные ссылки разрешаются от корня проекта.
-        material_path = (project_root / relative_path).resolve()
-
-        # После разрешения пути проверяем границу репозитория, включая
-        # возможные переходы за его пределы через символические ссылки.
+        # Разрешаем путь от корня проекта и проверяем границу репозитория,
+        # включая переходы за его пределы через символические ссылки.
         try:
+            material_path = (project_root / relative_path).resolve()
             material_path.relative_to(project_root.resolve())
-        except ValueError:
-            unavailable.append(link)
-            continue
-
-        try:
             if not material_path.is_file():
                 unavailable.append(link)
                 continue
 
             material_path.read_bytes()
 
-        except OSError:
+        except (OSError, ValueError, RuntimeError):
             unavailable.append(link)
 
     return {
@@ -219,34 +304,32 @@ def check_supplementary_materials(project_root: Path) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# PBIQG-STR-004 — Проверка возможности разбора Markdown
+# PBIQG-STR-004 — Корректность разбора YAML front matter и Markdown
 # ---------------------------------------------------------------------------
 
 def check_primary_document_markdown_parse(project_root: Path) -> dict:
-    """Проверяет техническую возможность прочитать и разобрать бриф.
+    """Проверяет обязательный YAML front matter и технический разбор Markdown.
 
-    PASS означает, что вызов Markdown-парсера завершился без исключения;
-    соответствие документа правилам оформления не проверяется.
+    PASS означает, что метаданные соответствуют пяти полям спецификации,
+    а Markdown-парсер завершился без исключения. Смысл брифа не оценивается.
     """
 
-    brief_path = project_root / PRIMARY_DOCUMENT_PATH
-
     try:
-        markdown_text = brief_path.read_text(encoding="utf-8")
+        yaml_text, markdown_text = _read_brief_parts(project_root)
+        _validate_metadata(_load_front_matter(yaml_text))
         MarkdownIt().parse(markdown_text)
-
     except Exception as error:
         return {
             "check_id": STR_004,
             "status": "FAIL",
-            "message": f"Primary business brief cannot be parsed as Markdown: {error}",
+            "message": f"Primary business brief cannot be parsed as YAML and Markdown: {error}",
             "path": PRIMARY_DOCUMENT_PATH.as_posix(),
         }
 
     return {
         "check_id": STR_004,
         "status": "PASS",
-        "message": "Primary business brief was parsed successfully as Markdown.",
+        "message": "Primary business brief has valid YAML front matter and parseable Markdown.",
         "path": PRIMARY_DOCUMENT_PATH.as_posix(),
     }
 
@@ -256,53 +339,56 @@ def check_primary_document_markdown_parse(project_root: Path) -> dict:
 # ---------------------------------------------------------------------------
 
 def check_primary_document_title(project_root: Path) -> dict:
-    """Проверяет, что парсер распознал ровно один H1 с эталонным текстом.
+    """Проверяет точный первый непустой H1 Markdown и соответствие title.
 
-    Положение заголовка в первой физической строке отдельно не проверяется.
+    Учитывает все распознанные H1, включая вложенные, но не текст YAML.
+    Остальные поля метаданных относятся к STR-004.
     """
 
-    brief_path = project_root / PRIMARY_DOCUMENT_PATH
+    result = {
+        "check_id": STR_005,
+        "path": PRIMARY_DOCUMENT_PATH.as_posix(),
+        "status": "FAIL",
+    }
+    expected_line = f"# {PRIMARY_DOCUMENT_TITLE}"
 
     try:
-        markdown_text = brief_path.read_text(encoding="utf-8")
+        yaml_text, markdown_text = _read_brief_parts(project_root)
+        metadata = _load_front_matter(yaml_text)
+        first_line = next((line for line in markdown_text.split("\n") if line.strip()), "")
         tokens = MarkdownIt().parse(markdown_text)
-
     except Exception as error:
+        return {**result, "message": f"Primary business brief title cannot be checked: {error}"}
+
+    # Сравниваем исходную строку и токены: иное оформление и вложенные H1
+    # не заменяют единственный обязательный заголовок верхнего уровня.
+    headings = [
+        (tokens[index + 1].content, token.level)
+        for index, token in enumerate(tokens)
+        if token.type == "heading_open" and token.tag == "h1"
+    ]
+    titles = [title for title, _ in headings]
+    if first_line != expected_line or headings != [(PRIMARY_DOCUMENT_TITLE, 0)]:
         return {
-            "check_id": STR_005,
-            "status": "FAIL",
-            "message": f"Primary business brief title cannot be checked: {error}",
-            "path": PRIMARY_DOCUMENT_PATH.as_posix(),
-        }
-
-    # Используем текст inline-токена, а не исходную запись заголовка.
-    h1_titles = []
-
-    for index, token in enumerate(tokens):
-        if token.type == "heading_open" and token.tag == "h1":
-            inline_token = tokens[index + 1]
-
-            if inline_token.type == "inline":
-                h1_titles.append(inline_token.content)
-
-    # Проверяем, что H1 ровно один и его текст соответствует эталону.
-    if h1_titles != [PRIMARY_DOCUMENT_TITLE]:
-        return {
-            "check_id": STR_005,
-            "status": "FAIL",
+            **result,
             "message": (
-                "Primary business brief must contain exactly one H1 "
-                f"with the title '{PRIMARY_DOCUMENT_TITLE}'. "
-                f"Found: {h1_titles}"
+                f"Expected first nonempty Markdown line: '{expected_line}' "
+                f"and exactly one top-level H1. Found first line: {first_line!r}; H1: {titles}."
             ),
-            "path": PRIMARY_DOCUMENT_PATH.as_posix(),
+        }
+    if metadata.get("title") != PRIMARY_DOCUMENT_TITLE:
+        return {
+            **result,
+            "message": (
+                f"H1 '{PRIMARY_DOCUMENT_TITLE}' does not match YAML field 'title': "
+                f"{metadata.get('title')!r}."
+            ),
         }
 
     return {
-        "check_id": STR_005,
+        **result,
         "status": "PASS",
-        "message": "Primary business brief has the required H1 title.",
-        "path": PRIMARY_DOCUMENT_PATH.as_posix(),
+        "message": "Primary business brief has the required H1 matching YAML title.",
     }
 
 
@@ -313,11 +399,10 @@ def check_primary_document_title(project_root: Path) -> dict:
 def check_primary_document_sections(project_root: Path) -> dict:
     """Сравнивает распознанные H2 с обязательной последовательностью разделов.
 
-    Допускает необязательный раздел 15 только в конце; отклоняет повторы,
-    лишние и вложенные заголовки H2.
+    Анализирует исключительно Markdown-часть. Допускает необязательный
+    раздел 15 только в конце; отклоняет повторы, лишние и вложенные H2.
     """
 
-    brief_path = project_root / PRIMARY_DOCUMENT_PATH
     result = {
         "check_id": STR_006,
         "path": PRIMARY_DOCUMENT_PATH.as_posix(),
@@ -325,7 +410,8 @@ def check_primary_document_sections(project_root: Path) -> dict:
     }
 
     try:
-        tokens = MarkdownIt().parse(brief_path.read_text(encoding="utf-8"))
+        _, markdown_text = _read_brief_parts(project_root)
+        tokens = MarkdownIt().parse(markdown_text)
     except Exception as error:
         return {**result, "message": f"Primary business brief sections cannot be checked: {error}"}
 
