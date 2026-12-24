@@ -26,13 +26,16 @@
 
 Всего: 28 тестов структурных проверок и 1 smoke-тест.
 
-Паспорта проверок размещены в docs/product-brief-input-gate/:
+Паспорта проверок STR-001–STR-005 размещены в docs/product-brief-input-gate/:
 
 - STR-001-primary-document-existence.md
 - STR-002-primary-document-readability.md
 - STR-003-supplementary-materials-availability.md
 - STR-004-primary-document-markdown-parsing.md
 - STR-005-primary-document-title.md
+
+Паспорт STR-006 размещён в docs/requirements/features/f-sdlc-pbiqg/quality-gate/:
+
 - STR-006-primary-document-sections.md
 
 ## 3. Известные расхождения и ограничения
@@ -47,7 +50,8 @@
 
 ## 4. Результаты проверки STR-006
 
-[Паспорт STR-006](../product-brief-input-gate/STR-006-primary-document-sections.md) описывает 11 сценариев.
+[Паспорт STR-006](../requirements/features/f-sdlc-pbiqg/quality-gate/STR-006-primary-document-sections.md)
+описывает 11 сценариев.
 Успешно прошли оба положительных сценария с 14 и 15 разделами и все девять отрицательных, включая H2 внутри цитаты.
 Все 18 ранее существовавших тестов также прошли успешно.
 
