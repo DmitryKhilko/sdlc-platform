@@ -1,4 +1,4 @@
-"""Модульные тесты структурных проверок PBIQG (STR-001–STR-006)."""
+"""Модульные тесты структурных проверок PBIQG (STR-001–STR-007)."""
 
 from codecs import BOM_UTF8
 from pathlib import Path
@@ -11,6 +11,7 @@ from sdlc_platform.features.pbiqg.structural_checks import (
     check_primary_document_markdown_parse,
     check_primary_document_readable,
     check_primary_document_sections,
+    check_primary_document_section_statuses,
     check_primary_document_title,
     check_supplementary_materials,
 )
@@ -780,6 +781,249 @@ def test_primary_document_sections_parser_error(tmp_path, monkeypatch):
     result = check_primary_document_sections(tmp_path)
     assert_result(result, "PBIQG-STR-006", "FAIL")
     assert "Simulated parser failure" in result["message"]
+
+
+# ---------------------------------------------------------------------------
+# PBIQG-STR-007 — Тесты проверки статусов тематических областей
+# ---------------------------------------------------------------------------
+
+VALID_SECTION_STATUS_LINE = "**Статус:** KNOWN"
+
+
+def create_brief_with_section_statuses(
+    project_root, *, section_bodies=None, notes=None, yaml_text=VALID_YAML, separator="\n\n"
+):
+    """Создаёт 14 областей со статусами; заменяет только заданные тестом тела.
+
+    Сохраняет исходные пробелы и переводы строк, чтобы проверять точный формат.
+    Нумерация ключей section_bodies соответствует номеру обязательного H2.
+    """
+
+    replacements = section_bodies or {}
+    sections = [
+        heading + separator + replacements.get(number, VALID_SECTION_STATUS_LINE)
+        for number, heading in enumerate(REQUIRED_H2, 1)
+    ]
+    if notes is not None:
+        sections.append(NOTES_H2 + separator + notes)
+    body = "\n\n".join([VALID_H1, *sections])
+    return write_primary_document(project_root, f"---\n{yaml_text}\n---\n\n{body}\n")
+
+
+@pytest.mark.parametrize("status", ["KNOWN", "PARTIALLY_KNOWN", "UNKNOWN", "UNANSWERED", "NOT_APPLICABLE"])
+def test_section_statuses_all_allowed_values(tmp_path, status):
+    """Каждое допустимое значение может присутствовать во всех 14 областях."""
+
+    create_brief_with_section_statuses(
+        tmp_path, section_bodies={number: f"**Статус:** {status}" for number in range(1, 15)}
+    )
+    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-007", "PASS")
+
+
+def test_section_statuses_mixed_values(tmp_path):
+    """Разные области могут иметь разные допустимые статусы."""
+
+    statuses = ["KNOWN", "PARTIALLY_KNOWN", "UNKNOWN", "UNANSWERED", "NOT_APPLICABLE"]
+    create_brief_with_section_statuses(
+        tmp_path, section_bodies={number: f"**Статус:** {value}" for number, value in enumerate(statuses, 1)}
+    )
+    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-007", "PASS")
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [
+        pytest.param("", id="empty-notes"),
+        pytest.param("Свободный текст", id="notes-without-status"),
+        pytest.param("**Статус:** INVALID\n\n**Статус:** KNOWN", id="notes-status-ignored"),
+    ],
+)
+def test_section_statuses_optional_notes_ignored(tmp_path, notes):
+    """Необязательный раздел 15 исключён из контроля статусов."""
+
+    create_brief_with_section_statuses(tmp_path, notes=notes)
+    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-007", "PASS")
+
+
+@pytest.mark.parametrize("separator", ["\n", "\n\n", "\n\n\n", "\n  \n"], ids=["zero", "one", "two", "spaces"])
+def test_section_statuses_blank_lines(tmp_path, separator):
+    """Количество пустых строк между H2 и статусом не проверяется."""
+
+    create_brief_with_section_statuses(tmp_path, separator=separator)
+    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-007", "PASS")
+
+
+def test_section_statuses_text_mention_ignored(tmp_path):
+    """Упоминания статуса внутри текста не считаются отдельными записями."""
+
+    create_brief_with_section_statuses(
+        tmp_path,
+        section_bodies={4: VALID_SECTION_STATUS_LINE + "\n\nСотрудник упомянул **Статус:** UNKNOWN."},
+    )
+    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-007", "PASS")
+
+
+def test_section_statuses_code_block_ignored(tmp_path):
+    """Не трактует пример в блоке кода как ещё одну запись статуса."""
+
+    create_brief_with_section_statuses(
+        tmp_path,
+        section_bodies={4: VALID_SECTION_STATUS_LINE + "\n\n```text\n**Статус:** UNKNOWN\n```"},
+    )
+    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-007", "PASS")
+
+
+def test_section_statuses_ignore_yaml(tmp_path):
+    """Статусоподобные строки метаданных не влияют на статусы H2."""
+
+    metadata = VALID_YAML.replace(
+        'summary: "Описание контрольного продукта."',
+        "summary: |-\n  ## 4. Бизнес-цели\n  **Статус:** INVALID",
+    )
+    create_brief_with_section_statuses(tmp_path, yaml_text=metadata)
+    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-007", "PASS")
+
+
+@pytest.mark.parametrize(
+    "section_body",
+    [
+        pytest.param("", id="empty-section"),
+        pytest.param("Обычный текст без статуса.", id="missing"),
+        pytest.param("Статус: KNOWN", id="unbolded"),
+        pytest.param("**Статус**: KNOWN", id="wrong-colon"),
+        pytest.param("**статус:** KNOWN", id="label-case"),
+        pytest.param("**Статус:**", id="empty-value"),
+        pytest.param("**Статус:** INVALID", id="invalid-value"),
+        pytest.param("**Статус:** known", id="value-case"),
+        pytest.param("**Статус:**KNOWN", id="no-space"),
+        pytest.param("**Статус:**  KNOWN", id="double-space"),
+        pytest.param("**Статус:**\tKNOWN", id="tab"),
+        pytest.param(" **Статус:** KNOWN", id="leading-space"),
+        pytest.param("**Статус:** KNOWN ", id="trailing-space"),
+        pytest.param("**Статус:** KNOWN UNKNOWN", id="two-values"),
+        pytest.param("Текст\n\n**Статус:** KNOWN", id="late"),
+        pytest.param("Текст\n**Статус:** KNOWN", id="late-in-paragraph"),
+        pytest.param("```text\n**Статус:** KNOWN\n```", id="code-block-only"),
+        pytest.param("### Содержание\n\n**Статус:** KNOWN", id="under-h3"),
+        pytest.param("- **Статус:** KNOWN", id="list"),
+        pytest.param("> **Статус:** KNOWN", id="quote"),
+        pytest.param("**Статус:** KNOWN\n\n**Статус:** KNOWN", id="duplicate-identical"),
+        pytest.param("**Статус:** KNOWN\n**Статус:** UNKNOWN", id="duplicate-adjacent"),
+        pytest.param("**Статус:** KNOWN\n\n### Содержание\n\n**Статус:** UNKNOWN", id="duplicate-subsection"),
+        pytest.param("**Статус:** KNOWN\n\n> **Статус:** UNKNOWN", id="duplicate-quote"),
+        pytest.param("**Статус:** KNOWN\n\n- **Статус:** UNKNOWN", id="duplicate-list"),
+        pytest.param("**Статус:** KNOWN\n\n**Статус:** INVALID", id="duplicate-invalid-value"),
+        pytest.param("**Статус:** KNOWN\n---", id="setext-h2-not-valid-status"),
+    ],
+)
+def test_section_statuses_invalid_record(tmp_path, section_body):
+    """Нарушение одной области даёт FAIL с её номером и названием."""
+
+    create_brief_with_section_statuses(tmp_path, section_bodies={4: section_body})
+    result = check_primary_document_section_statuses(tmp_path)
+    assert_result(result, "PBIQG-STR-007", "FAIL")
+    if section_body.endswith("\n---"):
+        # Setext H2 изменяет последовательность H2, поэтому STR-006 не может пройти.
+        assert "STR-006" in result["message"]
+    else:
+        assert "Section 4. Бизнес-цели:" in result["message"]
+        assert "Section 5." not in result["message"]
+
+
+def test_section_statuses_aggregate_all_violations(tmp_path):
+    """Не останавливается на первой ошибке, включая последний обязательный H2."""
+
+    create_brief_with_section_statuses(
+        tmp_path,
+        section_bodies={
+            1: "",
+            4: "Текст\n\n**Статус:** KNOWN",
+            7: "**Статус:** INVALID",
+            14: VALID_SECTION_STATUS_LINE + "\n\n**Статус:** UNKNOWN",
+        },
+        notes="**Статус:** INVALID",
+    )
+    result = check_primary_document_section_statuses(tmp_path)
+    assert_result(result, "PBIQG-STR-007", "FAIL")
+    message = result["message"]
+    expected = ["Section 1.", "Section 4.", "Section 7.", "Section 14."]
+    assert all(section in message for section in expected)
+    assert [message.index(section) for section in expected] == sorted(message.index(section) for section in expected)
+    assert "missing status" in message
+    assert "first nonempty line" in message
+    assert "invalid status" in message
+    assert "duplicate status" in message
+    assert "Section 15." not in message
+
+
+def test_section_statuses_all_missing(tmp_path):
+    """Отсутствие статусов во всех областях диагностируется полностью."""
+
+    create_brief_with_section_statuses(tmp_path, section_bodies={number: "" for number in range(1, 15)})
+    result = check_primary_document_section_statuses(tmp_path)
+    assert_result(result, "PBIQG-STR-007", "FAIL")
+    assert all(f"Section {number}." in result["message"] for number in range(1, 15))
+
+
+def test_section_statuses_missing_brief(tmp_path):
+    """Непосредственный вызов без файла возвращает контролируемый FAIL."""
+
+    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-007", "FAIL")
+
+
+def test_section_statuses_missing_front_matter(tmp_path):
+    """Невозможно выделить Markdown, если обязательный front matter отсутствует."""
+
+    write_primary_document(tmp_path, VALID_H1)
+    result = check_primary_document_section_statuses(tmp_path)
+    assert_result(result, "PBIQG-STR-007", "FAIL")
+    assert "YAML front matter" in result["message"]
+
+
+def test_section_statuses_parser_error(tmp_path, monkeypatch):
+    """Исключение Markdown-парсера возвращается в диагностике."""
+
+    create_brief_with_section_statuses(tmp_path)
+    mock_markdown_parser_failure(monkeypatch)
+    result = check_primary_document_section_statuses(tmp_path)
+    assert_result(result, "PBIQG-STR-007", "FAIL")
+    assert "Simulated parser failure" in result["message"]
+
+
+def test_section_statuses_unidentifiable_sections(tmp_path):
+    """Отсутствие обязательных H2 не маскируется под PASS при прямом вызове."""
+
+    create_primary_document(tmp_path, "\n\n".join([VALID_H1, REQUIRED_H2[0], VALID_SECTION_STATUS_LINE]))
+    result = check_primary_document_section_statuses(tmp_path)
+    assert_result(result, "PBIQG-STR-007", "FAIL")
+    assert "STR-006" in result["message"]
+
+
+def test_all_seven_checks_on_one_brief(tmp_path):
+    """Подтверждает совместимость STR-007 с шестью ранее реализованными проверками."""
+
+    material = tmp_path / "concept.md"
+    material.write_text("# Концепция", encoding="utf-8")
+    brief = create_brief_with_section_statuses(
+        tmp_path, section_bodies={14: VALID_SECTION_STATUS_LINE + "\n\n[Материал](concept.md)"}
+    )
+    original = brief.read_bytes()
+    checks = [
+        (check_primary_document, "PBIQG-STR-001"),
+        (check_primary_document_readable, "PBIQG-STR-002"),
+        (check_primary_document_markdown_parse, "PBIQG-STR-004"),
+        (check_supplementary_materials, "PBIQG-STR-003"),
+        (check_primary_document_title, "PBIQG-STR-005"),
+        (check_primary_document_sections, "PBIQG-STR-006"),
+        (check_primary_document_section_statuses, "PBIQG-STR-007"),
+    ]
+    for check, check_id in checks:
+        material_check = check_id == "PBIQG-STR-003"
+        result = check(tmp_path)
+        assert_result(result, check_id, "PASS", material_check=material_check)
+        if material_check:
+            assert result["unavailable"] == []
+    assert brief.read_bytes() == original
 
 
 # ---------------------------------------------------------------------------

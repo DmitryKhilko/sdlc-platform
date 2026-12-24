@@ -20,6 +20,7 @@ STR_003 = "PBIQG-STR-003"
 STR_004 = "PBIQG-STR-004"
 STR_005 = "PBIQG-STR-005"
 STR_006 = "PBIQG-STR-006"
+STR_007 = "PBIQG-STR-007"
 
 
 PRIMARY_DOCUMENT_TITLE = "Бизнес-бриф продукта"
@@ -437,3 +438,109 @@ def check_primary_document_sections(project_root: Path) -> dict:
         }
 
     return {**result, "status": "PASS", "message": "Primary business brief has the required H2 sections."}
+
+
+# ---------------------------------------------------------------------------
+# PBIQG-STR-007 — Проверка статусов тематических областей
+# ---------------------------------------------------------------------------
+
+SECTION_STATUS_LABEL = "**Статус:**"
+ALLOWED_SECTION_STATUSES = frozenset(
+    {"KNOWN", "PARTIALLY_KNOWN", "UNKNOWN", "UNANSWERED", "NOT_APPLICABLE"}
+)
+
+
+def check_primary_document_section_statuses(project_root: Path) -> dict:
+    """Проверяет один допустимый статус в начале каждого обязательного H2.
+
+    Работает с Markdown-частью после STR-006. Собирает диагностику всех
+    14 областей в одном результате; раздел 15 и смысл сведений не оценивает.
+    """
+
+    result = {
+        "check_id": STR_007,
+        "path": PRIMARY_DOCUMENT_PATH.as_posix(),
+        "status": "FAIL",
+    }
+
+    try:
+        _, markdown_text = _read_brief_parts(project_root)
+        tokens = MarkdownIt().parse(markdown_text)
+        lines = markdown_text.split("\n")
+
+        # Карты исходных строк позволяют отделить содержимое H2 от его
+        # заголовка и не принять текст внутри цитаты за границу области.
+        headings = [
+            (tokens[index + 1].content, *token.map)
+            for index, token in enumerate(tokens)
+            if token.type == "heading_open" and token.tag == "h2" and token.level == 0
+        ]
+        names = tuple(title for title, _, _ in headings)
+        if names not in (REQUIRED_SECTIONS, REQUIRED_SECTIONS + (OPTIONAL_SECTION,)):
+            return {
+                **result,
+                "message": "Cannot identify all mandatory H2 sections; STR-006 must pass.",
+            }
+
+        # Записями статуса считаются строки абзацев с зарезервированной
+        # меткой в начале. Вложенные абзацы учитываются при поиске повторов.
+        paragraphs = [
+            (token.map[0], token.level, tokens[index + 1].content)
+            for index, token in enumerate(tokens)
+            if token.type == "paragraph_open" and tokens[index + 1].type == "inline"
+        ]
+        valid_lines = {f"{SECTION_STATUS_LABEL} {status}" for status in ALLOWED_SECTION_STATUSES}
+        expected_values = ", ".join(sorted(ALLOWED_SECTION_STATUSES))
+        violations = []
+
+        for index, (title, _, heading_end) in enumerate(headings[:len(REQUIRED_SECTIONS)]):
+            section_end = headings[index + 1][1] if index + 1 < len(headings) else len(lines)
+            first_nonempty = next(
+                (line_index for line_index in range(heading_end, section_end) if lines[line_index].strip()),
+                None,
+            )
+            section_paragraphs = [
+                (start, level, content)
+                for start, level, content in paragraphs
+                if heading_end <= start < section_end
+            ]
+            candidates = [
+                line
+                for _, _, content in section_paragraphs
+                for line in content.split("\n")
+                if line.lstrip().startswith(SECTION_STATUS_LABEL)
+            ]
+            reasons = []
+            if not candidates:
+                reasons.append("missing status or invalid status format")
+            if len(candidates) > 1:
+                reasons.append("duplicate status records")
+
+            if first_nonempty is not None and candidates:
+                first_line = lines[first_nonempty]
+                top_level = any(
+                    start == first_nonempty and level == 0
+                    for start, level, _ in section_paragraphs
+                )
+                if not top_level or not first_line.lstrip().startswith(SECTION_STATUS_LABEL):
+                    reasons.append("status must be the first nonempty line at Markdown top level")
+                elif first_line not in valid_lines:
+                    reasons.append(
+                        f"invalid status value or format: {first_line!r}; "
+                        f"expected '{SECTION_STATUS_LABEL} VALUE', where VALUE is one of: {expected_values}"
+                    )
+
+            if reasons:
+                violations.append(f"Section {title}: {'; '.join(reasons)}.")
+
+    except Exception as error:
+        return {**result, "message": f"Primary business brief section statuses cannot be checked: {error}"}
+
+    if violations:
+        return {**result, "message": " ".join(violations)}
+
+    return {
+        **result,
+        "status": "PASS",
+        "message": "All 14 mandatory sections have one valid status at the beginning.",
+    }
