@@ -103,7 +103,7 @@ STR-005.
 
 ## 10. Автоматизированные тесты
 
-Файл: `tests/unit/test_product_brief_gate.py`.
+Файл: `tests/unit/features/pbiqg/test_structural_checks.py`.
 
 | Тест | Сценарий | Ожидаемый результат |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ STR-005.
 
 ## 11. Реализация
 
-Модуль: `src/sdlc_platform/product_brief_gate.py`.
+Модуль: `src/sdlc_platform/features/pbiqg/structural_checks.py`.
 
 Функция: `check_primary_document_title(project_root: Path) -> dict`.
 

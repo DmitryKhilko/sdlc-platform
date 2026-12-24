@@ -19,6 +19,7 @@ summary: >-
 | Тип | Структурная проверка |
 | Объект проверки | Основной бизнес-бриф продукта |
 | Основной файл | `docs/common/business-brief.md` |
+| Модуль | `src/sdlc_platform/features/pbiqg/structural_checks.py` |
 | Реализация | `check_primary_document_markdown_parse(project_root: Path) -> dict` |
 
 ## 2. Назначение
@@ -81,6 +82,8 @@ summary: >-
 самостоятельно обрабатывает исключения чтения, чтобы при прямом вызове вернуть структурированный результат `FAIL`.
 
 ## 8. Тестовые сценарии
+
+Файл тестов: `tests/unit/features/pbiqg/test_structural_checks.py`.
 
 | Тест | Проверяемое поведение | Ожидаемый результат |
 | --- | --- | --- |
