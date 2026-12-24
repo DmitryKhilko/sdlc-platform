@@ -14,8 +14,8 @@ summary: >-
 
 Использовать актуальные версии файлов в Git. AGENTS.md задаёт правила для ИИ-агентов;
 [vision-and-scope.md](vision-and-scope.md) — стратегические цели и границы первого MVP;
-[sdlc-methodology.md](../methodology/sdlc-methodology.md) — методология и дорожная карта;
-[product-lifecycle-workflow.md](../methodology/product-lifecycle-workflow.md) — целевой жизненный цикл продукта;
+[sdlc-methodology.md](sdlc-methodology.md) — методология и дорожная карта;
+[product-lifecycle-workflow.md](product-lifecycle-workflow.md) — целевой жизненный цикл продукта;
 [feature-catalog.md](feature-catalog.md) — каталог функциональных возможностей самой платформы;
 [risk-register.md](risk-register.md) — выявленные риски, их предварительные приоритеты и меры противодействия.
 Спецификации брифа и Gate и паспорта проверок описывают конкретные правила и критерии тестирования.

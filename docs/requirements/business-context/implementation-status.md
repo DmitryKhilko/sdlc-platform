@@ -37,7 +37,7 @@ summary: >-
 
 Всего: 17 тестов структурных проверок и 1 smoke-тест.
 
-Паспорта проверок размещены в docs/product-brief-input-gate/:
+Паспорта проверок размещены в docs/requirements/features/f-sdlc-pbiqg/quality-gate/:
 
 - STR-001-primary-document-existence.md
 - STR-002-primary-document-readability.md
@@ -61,7 +61,7 @@ summary: >-
 ## 4. Следующая задача
 
 PBIQG-STR-006: проверка состава и порядка H2. Ожидаются строго 14 обязательных H2 либо 14 обязательных и необязательный
-15-й в конце. Точные имена приведены в ../methodology/product-brief-specification.md.
+15-й в конце. Точные имена приведены в product-brief-specification.md.
 
 Объём задачи:
 

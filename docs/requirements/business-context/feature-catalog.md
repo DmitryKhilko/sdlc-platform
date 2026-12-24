@@ -16,7 +16,7 @@ summary: >-
 ## 1. Назначение
 
 [Бизнес-цели BG](vision-and-scope.md) определяют, зачем создаётся платформа;
-[Product Lifecycle Workflow](../methodology/product-lifecycle-workflow.md) — как создаются и развиваются продукты;
+[Product Lifecycle Workflow](product-lifecycle-workflow.md) — как создаются и развиваются продукты;
 настоящий каталог — какие функциональные возможности (Features) должна предоставлять sdlc-platform.
 Одна фича может обеспечивать несколько этапов процесса, а один этап использовать несколько фичей.
 
@@ -142,7 +142,7 @@ F-SDLC-KCM. Создание индексов и реализация генер
 ## 5. Границы первого MVP
 
 **Только минимальный объём F-SDLC-PBIQG** согласно
-[спецификации Product Brief Input Quality Gate](../methodology/product-brief-input-quality-gate.md):
+[спецификации Product Brief Input Quality Gate](../features/f-sdlc-pbiqg/product-brief-input-quality-gate.md):
 основные формальные проверки Python, одна содержательная проверка локальной LLM через Ollama и JSON-отчёт.
 Остальные 27 фичей — целевые возможности последующих инкрементов. Подготовка брифов, интервью,
 контроль брифов функциональности и полноценный менеджер контекста не входят в текущий MVP.
@@ -155,7 +155,7 @@ F-SDLC-KCM. Создание индексов и реализация генер
 ## Связанные документы
 
 - [Видение и границы](vision-and-scope.md).
-- [Целевой жизненный цикл продукта](../methodology/product-lifecycle-workflow.md).
-- [Методология](../methodology/sdlc-methodology.md).
+- [Целевой жизненный цикл продукта](product-lifecycle-workflow.md).
+- [Методология](sdlc-methodology.md).
 - [Реестр рисков](risk-register.md).
 - [Порядок разработки платформы](development-workflow.md).

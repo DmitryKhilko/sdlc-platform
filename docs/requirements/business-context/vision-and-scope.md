@@ -15,7 +15,7 @@ summary: >-
 Документ определяет стратегические цели, принципы, целевое состояние и границы первого MVP.
 Он не является заданием на одновременную реализацию всех целевых возможностей.
 Общая методология жизненного цикла, управления артефактами и изменениями описана в
-[Методологии SDLC](../methodology/sdlc-methodology.md). Риски, которыми обусловлены цели, и меры противодействия
+[Методологии SDLC](sdlc-methodology.md). Риски, которыми обусловлены цели, и меры противодействия
 описаны в [Реестре рисков](risk-register.md).
 
 ## 1. Резюме для руководства
@@ -77,7 +77,7 @@ summary: >-
 
 ## 2. Целевое состояние: что платформа должна уметь
 
-[Целевой жизненный цикл продукта](../methodology/product-lifecycle-workflow.md) описывает процесс работы
+[Целевой жизненный цикл продукта](product-lifecycle-workflow.md) описывает процесс работы
 с продуктом, а [каталог фичей](feature-catalog.md) — функциональные возможности самой платформы.
 
 | Направление | Целевая способность |
@@ -399,7 +399,7 @@ BG-013 определяет необходимый результат — про
 BG-001 — верхнеуровневая стратегическая бизнес-цель проекта; кадровая независимость
 (BG-009) выделена отдельно и проверяется по собственным признакам.
 Правила защиты методологии от несогласованных изменений закреплены в
-[Методологии SDLC](../methodology/sdlc-methodology.md) и [AGENTS.md](../../AGENTS.md).
+[Методологии SDLC](sdlc-methodology.md) и [AGENTS.md](../../../AGENTS.md).
 
 ## 5. Границы первого MVP
 
@@ -425,9 +425,9 @@ Evaluation и интеграция нескольких LLM-провайдеро
 
 Точные границы, контрольные сценарии, критерии завершения и требующие
 отдельной детализации решения определены в
-[Product Brief Input Quality Gate](../methodology/product-brief-input-quality-gate.md).
+[Product Brief Input Quality Gate](../features/f-sdlc-pbiqg/product-brief-input-quality-gate.md).
 Состав и правила брифа определяет
-[спецификация бизнес-брифа](../methodology/product-brief-specification.md).
+[спецификация бизнес-брифа](product-brief-specification.md).
 
 ## 6. Участники
 
@@ -442,10 +442,10 @@ Evaluation и интеграция нескольких LLM-провайдеро
 
 ## Связанные документы
 
-- [Правила работы ИИ-агентов](../../AGENTS.md).
+- [Правила работы ИИ-агентов](../../../AGENTS.md).
 - [Порядок разработки](development-workflow.md).
 - [Реестр стратегических рисков](risk-register.md).
-- [Методология SDLC](../methodology/sdlc-methodology.md).
-- [Спецификация бизнес-брифа](../methodology/product-brief-specification.md).
-- [Product Brief Input Quality Gate](../methodology/product-brief-input-quality-gate.md).
+- [Методология SDLC](sdlc-methodology.md).
+- [Спецификация бизнес-брифа](product-brief-specification.md).
+- [Product Brief Input Quality Gate](../features/f-sdlc-pbiqg/product-brief-input-quality-gate.md).
 - [Фактическое состояние реализации](implementation-status.md).

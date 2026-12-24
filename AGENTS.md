@@ -21,11 +21,13 @@ summary: >-
 относятся к дальнейшим инкрементам.
 
 Стратегические цели, принципы и границы зафиксированы в
-[vision-and-scope.md](docs/project/vision-and-scope.md); целевая методология — в
-[sdlc-methodology.md](docs/methodology/sdlc-methodology.md). Целевой жизненный цикл продукта описан в
-[product-lifecycle-workflow.md](docs/methodology/product-lifecycle-workflow.md); каталог фичей платформы — в
-[feature-catalog.md](docs/project/feature-catalog.md). Учитывай относящиеся к задаче риски и меры из
-[risk-register.md](docs/project/risk-register.md).
+[vision-and-scope.md](docs/requirements/business-context/vision-and-scope.md); целевая методология — в
+[sdlc-methodology.md](docs/requirements/business-context/sdlc-methodology.md). Целевой жизненный цикл продукта описан в
+[product-lifecycle-workflow.md](docs/requirements/business-context/product-lifecycle-workflow.md);
+каталог фичей платформы — в
+[feature-catalog.md](docs/requirements/business-context/feature-catalog.md).
+Учитывай относящиеся к задаче риски и меры из
+[risk-register.md](docs/requirements/business-context/risk-register.md).
 Методология редакции 0.2 согласована владельцем проекта 24 декабря 2026 года.
 При выборе решений соблюдай стратегические принципы из vision-and-scope.md, включая Specification-first,
 Traceability, Local-first, Model-agnostic, Vendor-neutral, Human-in-the-loop, Quality-driven, Git-based,
@@ -125,7 +127,7 @@ Controlled autonomy и Continuous improvement.
 
 ## 7. Документация и артефакты
 
-- Для каждой проверки PBIQG веди отдельный Markdown-паспорт в `docs/product-brief-input-gate/`.
+- Для каждой проверки PBIQG веди отдельный Markdown-паспорт в `docs/requirements/features/f-sdlc-pbiqg/quality-gate/`.
   Используй именование существующих паспортов. При изменении поведения обновляй код,
   тесты и паспорт в рамках одной задачи.
 - Опиши назначение, входные данные, алгоритм, критерии результата, обработку ошибок,

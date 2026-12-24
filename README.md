@@ -23,11 +23,11 @@ summary: >-
 Методология редакции 0.2 согласована владельцем проекта 24 декабря 2026 года. Целевые возможности
 не являются перечнем уже реализованной функциональности.
 
-- [Видение, принципы и границы](docs/project/vision-and-scope.md).
-- [Реестр стратегических рисков](docs/project/risk-register.md).
-- [Методология SDLC и дорожная карта](docs/methodology/sdlc-methodology.md).
-- [Целевой жизненный цикл продукта](docs/methodology/product-lifecycle-workflow.md).
-- [Каталог функциональных возможностей платформы](docs/project/feature-catalog.md).
-- [Спецификация PBIQG](docs/methodology/product-brief-input-quality-gate.md).
-- [Состояние реализации](docs/project/implementation-status.md).
-- [Порядок разработки](docs/project/development-workflow.md) и [правила ИИ-агентов](AGENTS.md).
+- [Видение, принципы и границы](docs/requirements/business-context/vision-and-scope.md).
+- [Реестр стратегических рисков](docs/requirements/business-context/risk-register.md).
+- [Методология SDLC и дорожная карта](docs/requirements/business-context/sdlc-methodology.md).
+- [Целевой жизненный цикл продукта](docs/requirements/business-context/product-lifecycle-workflow.md).
+- [Каталог функциональных возможностей платформы](docs/requirements/business-context/feature-catalog.md).
+- [Спецификация PBIQG](docs/requirements/features/f-sdlc-pbiqg/product-brief-input-quality-gate.md).
+- [Состояние реализации](docs/requirements/business-context/implementation-status.md).
+- [Порядок разработки](docs/requirements/business-context/development-workflow.md) и [правила ИИ-агентов](AGENTS.md).

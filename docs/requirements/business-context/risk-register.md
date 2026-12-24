@@ -41,7 +41,8 @@ summary: >-
 на этапе разработки продукта.
 
 Термин «с начала» относится к организационным решениям, архитектурным ограничениям и правилам работы.
-Первый MVP по-прежнему ограничен [Product Brief Input Quality Gate](../methodology/product-brief-input-quality-gate.md).
+Первый MVP по-прежнему ограничен
+[Product Brief Input Quality Gate](../features/f-sdlc-pbiqg/product-brief-input-quality-gate.md).
 Реестр не добавляет проверки, не меняет паспорта, не определяет дополнительные численные пороги качества
 и не требует отдельной автоматизированной системы управления рисками.
 
@@ -152,10 +153,10 @@ summary: >-
 ## Связанные документы
 
 - [Видение и границы проекта](vision-and-scope.md) — бизнес-цели и принципы.
-- [Методология SDLC](../methodology/sdlc-methodology.md) — целевой процесс и контрмеры.
+- [Методология SDLC](sdlc-methodology.md) — целевой процесс и контрмеры.
 - [Порядок разработки платформы](development-workflow.md).
-- [Правила работы ИИ-агентов](../../AGENTS.md).
-- [Product Brief Input Quality Gate](../methodology/product-brief-input-quality-gate.md).
+- [Правила работы ИИ-агентов](../../../AGENTS.md).
+- [Product Brief Input Quality Gate](../features/f-sdlc-pbiqg/product-brief-input-quality-gate.md).
 - [Фактическое состояние реализации](implementation-status.md).
 - [Harness Engineering](https://openai.com/ru-RU/index/harness-engineering/) — описанный OpenAI опыт агентной
   разработки, использованный для анализа структурных ограничений, контекста и накопления отклонений.
