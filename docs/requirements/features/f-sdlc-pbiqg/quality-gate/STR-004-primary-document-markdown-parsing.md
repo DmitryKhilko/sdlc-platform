@@ -1,3 +1,13 @@
+---
+id: 01a2a92e-0d72-73c4-8481-135c9bd4bdee
+title: "PBIQG-STR-004 — Корректность разбора Markdown"
+type: check-passport
+status: active
+summary: >-
+  Паспорт PBIQG-STR-004: техническая возможность разбора основного брифа Markdown-парсером, критерии результата и тесты.
+  Читать при работе над STR-004.
+---
+
 # PBIQG-STR-004 — Корректность разбора Markdown
 
 ## 1. Идентификация
