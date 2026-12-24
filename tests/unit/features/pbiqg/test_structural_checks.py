@@ -1,4 +1,4 @@
-"""Модульные тесты структурных проверок PBIQG (STR-001–STR-007)."""
+"""Модульные тесты структурных проверок PBIQG (STR-001–STR-008)."""
 
 from codecs import BOM_UTF8
 from pathlib import Path
@@ -12,6 +12,7 @@ from sdlc_platform.features.pbiqg.structural_checks import (
     check_primary_document_readable,
     check_primary_document_sections,
     check_primary_document_section_statuses,
+    check_primary_document_section_structure,
     check_primary_document_title,
     check_supplementary_materials,
 )
@@ -1016,6 +1017,416 @@ def test_all_seven_checks_on_one_brief(tmp_path):
         (check_primary_document_title, "PBIQG-STR-005"),
         (check_primary_document_sections, "PBIQG-STR-006"),
         (check_primary_document_section_statuses, "PBIQG-STR-007"),
+    ]
+    for check, check_id in checks:
+        material_check = check_id == "PBIQG-STR-003"
+        result = check(tmp_path)
+        assert_result(result, check_id, "PASS", material_check=material_check)
+        if material_check:
+            assert result["unavailable"] == []
+    assert brief.read_bytes() == original
+
+
+# ---------------------------------------------------------------------------
+# PBIQG-STR-008 — Тесты проверки внутренней структуры тематических областей
+# ---------------------------------------------------------------------------
+
+def valid_area_body(status="KNOWN", *, content="Текст области.", questions=None):
+    """Формирует структуру области по независимому тестовому эталону."""
+
+    parts = [
+        f"**Статус:** {status}",
+        f"### Содержание\n\n{content}",
+        "### Источники\n\n- Интервью с сотрудником",
+    ]
+    if status == "UNKNOWN":
+        parts.append("### Обоснование UNKNOWN\n\nСведения предстоит собрать.")
+    elif status == "NOT_APPLICABLE":
+        parts.append("### Обоснование NOT_APPLICABLE\n\nОбласть неприменима.")
+    if questions is not None:
+        parts.append(f"### Открытые вопросы\n\n{questions}")
+    return "\n\n".join(parts)
+
+
+def create_brief_with_subsections(project_root, *, section_bodies=None, notes=None, yaml_text=VALID_YAML):
+    """Создаёт 14 корректных областей и заменяет только указанные тестом тела."""
+
+    bodies = {number: valid_area_body() for number in range(1, 15)}
+    bodies.update(section_bodies or {})
+    return create_brief_with_section_statuses(
+        project_root, section_bodies=bodies, notes=notes, yaml_text=yaml_text
+    )
+
+
+@pytest.mark.parametrize("status", ["KNOWN", "PARTIALLY_KNOWN", "UNKNOWN", "UNANSWERED", "NOT_APPLICABLE"])
+@pytest.mark.parametrize("questions", [None, "- Что уточнить?"], ids=["without-questions", "with-questions"])
+def test_section_structure_all_statuses(tmp_path, status, questions):
+    """Все пять статусов имеют допустимую структуру с вопросами или без них."""
+
+    create_brief_with_subsections(
+        tmp_path, section_bodies={number: valid_area_body(status, questions=questions) for number in range(1, 15)}
+    )
+    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-008", "PASS")
+
+
+@pytest.mark.parametrize("status", ["UNKNOWN", "UNANSWERED", "NOT_APPLICABLE"])
+def test_section_structure_empty_content_allowed(tmp_path, status):
+    """Для трёх согласованных статусов Содержание может быть пустым."""
+
+    create_brief_with_subsections(tmp_path, section_bodies={4: valid_area_body(status, content="")})
+    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-008", "PASS")
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param("Обычный абзац.", id="paragraph"),
+        pytest.param("- Сведения", id="bullet-list"),
+        pytest.param("[Материал](concept.md)", id="link"),
+        pytest.param("![Схема](concept.png)", id="image"),
+        pytest.param("[](concept.md)", id="link-address-only"),
+        pytest.param("![](concept.png)", id="image-address-only"),
+        pytest.param("#### Подробности\n\n##### Деталь\n\n###### Уточнение\n\nТекст.", id="deep-headings"),
+    ],
+)
+def test_section_structure_formal_content(tmp_path, content):
+    """Текст, списки, ссылки и изображения в свободном подразделе допустимы."""
+
+    create_brief_with_subsections(tmp_path, section_bodies={4: valid_area_body(content=content)})
+    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-008", "PASS")
+
+
+def test_section_structure_additional_subsections(tmp_path):
+    """Свободные H3 допустимы после стандартных; H4–H6 — внутри свободной части."""
+
+    body = valid_area_body("UNKNOWN", questions="- Что известно?")
+    body += "\n\n### Дополнительно\n\n#### Деталь\n\nТекст.\n\n### Дополнительно"
+    create_brief_with_subsections(tmp_path, section_bodies={4: body})
+    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-008", "PASS")
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [pytest.param("", id="empty"), pytest.param("Свободный текст\n\n- Заметка", id="free-text")],
+)
+def test_section_structure_notes_allowed(tmp_path, notes):
+    """Раздел 15 не требует статуса и стандартных подразделов."""
+
+    create_brief_with_subsections(tmp_path, notes=notes)
+    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-008", "PASS")
+
+
+def test_section_structure_metadata_ignored(tmp_path):
+    """Посторонние H3 и статусы в summary не анализируются."""
+
+    metadata = VALID_YAML.replace(
+        'summary: "Описание контрольного продукта."',
+        "summary: |-\n  ### Источники\n  ### Обоснование UNKNOWN\n  **Статус:** INVALID",
+    )
+    create_brief_with_subsections(tmp_path, yaml_text=metadata)
+    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-008", "PASS")
+
+
+def test_section_structure_nested_bullet_lists(tmp_path):
+    """Маркированные списки допускают вложенные непустые пункты."""
+
+    body = valid_area_body(questions="- Вопрос\n    - Уточнение")
+    body = body.replace("- Интервью с сотрудником", "- [Источник](concept.md)\n    + ![Схема](concept.png)")
+    create_brief_with_subsections(tmp_path, section_bodies={4: body})
+    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-008", "PASS")
+
+
+@pytest.mark.parametrize("status", ["KNOWN", "PARTIALLY_KNOWN"])
+@pytest.mark.parametrize(
+    "content", ["", "#### Заголовок без текста", "#### Раздел\n\n##### Деталь", "[]()", "![]()", "&#32;"]
+)
+def test_section_structure_required_content_empty(tmp_path, status, content):
+    """Пустая область или одни заголовки не считаются заполненным Содержанием."""
+
+    create_brief_with_subsections(tmp_path, section_bodies={4: valid_area_body(status, content=content)})
+    result = check_primary_document_section_structure(tmp_path)
+    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert "Section 4. Бизнес-цели:" in result["message"]
+    assert "empty required H3 'Содержание'" in result["message"]
+
+
+@pytest.mark.parametrize("heading", ["Содержание", "Источники"])
+@pytest.mark.parametrize("status", ["KNOWN", "PARTIALLY_KNOWN", "UNKNOWN", "UNANSWERED", "NOT_APPLICABLE"])
+def test_section_structure_missing_mandatory_heading(tmp_path, heading, status):
+    """Содержание и Источники обязательны независимо от статуса."""
+
+    body = valid_area_body(status).replace(f"### {heading}\n", f"### Иной {heading}\n")
+    create_brief_with_subsections(tmp_path, section_bodies={4: body})
+    result = check_primary_document_section_structure(tmp_path)
+    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert f"missing required H3 '{heading}'" in result["message"]
+
+
+@pytest.mark.parametrize(
+    ("status", "justification", "text"),
+    [
+        ("UNKNOWN", "Обоснование UNKNOWN", "Сведения предстоит собрать."),
+        ("NOT_APPLICABLE", "Обоснование NOT_APPLICABLE", "Область неприменима."),
+    ],
+)
+@pytest.mark.parametrize("change", ["missing", "empty", "heading-only", "duplicate", "misplaced"])
+def test_section_structure_required_justification(tmp_path, status, justification, text, change):
+    """Условное обоснование обязательно, непусто, уникально и стоит после Источников."""
+
+    body = valid_area_body(status, questions="- Вопрос?")
+    original = f"### {justification}\n\n{text}"
+    if change == "missing":
+        body = body.replace(original, "")
+    elif change == "empty":
+        body = body.replace(original, f"### {justification}")
+    elif change == "heading-only":
+        body = body.replace(original, f"### {justification}\n\n#### Пустая деталь")
+    elif change == "duplicate":
+        body = body.replace(original, original + "\n\n" + original)
+    else:
+        body = body.replace(original, "").rstrip() + "\n\n" + original
+    create_brief_with_subsections(tmp_path, section_bodies={4: body})
+    result = check_primary_document_section_structure(tmp_path)
+    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert "Section 4. Бизнес-цели:" in result["message"]
+    if change != "misplaced":
+        assert justification in result["message"]
+    else:
+        assert "out of order" in result["message"]
+
+
+@pytest.mark.parametrize(
+    ("status", "forbidden"),
+    [
+        ("KNOWN", "Обоснование UNKNOWN"),
+        ("KNOWN", "Обоснование NOT_APPLICABLE"),
+        ("PARTIALLY_KNOWN", "Обоснование UNKNOWN"),
+        ("PARTIALLY_KNOWN", "Обоснование NOT_APPLICABLE"),
+        ("UNANSWERED", "Обоснование UNKNOWN"),
+        ("UNANSWERED", "Обоснование NOT_APPLICABLE"),
+        ("UNKNOWN", "Обоснование NOT_APPLICABLE"),
+        ("NOT_APPLICABLE", "Обоснование UNKNOWN"),
+    ],
+)
+def test_section_structure_forbidden_justifications(tmp_path, status, forbidden):
+    """Запрещённые обоснования, включая наличие одновременно обоих видов, отклоняются."""
+
+    body = valid_area_body(status) + f"\n\n### {forbidden}\n\nЛишнее обоснование."
+    create_brief_with_subsections(tmp_path, section_bodies={4: body})
+    result = check_primary_document_section_structure(tmp_path)
+    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert f"H3 '{forbidden}' is forbidden" in result["message"]
+
+
+@pytest.mark.parametrize(
+    ("extra", "reason"),
+    [
+        ("### Содержание\n\nТекст.", "duplicate reserved H3 'Содержание'"),
+        ("### Источники\n\n- Ещё источник", "duplicate reserved H3 'Источники'"),
+        ("### Открытые вопросы\n\n- Ещё вопрос?", "duplicate reserved H3 'Открытые вопросы'"),
+    ],
+)
+def test_section_structure_duplicate_reserved(tmp_path, extra, reason):
+    """Повторные зарезервированные H3 приводят к FAIL."""
+
+    body = valid_area_body(questions="- Вопрос?") + "\n\n" + extra
+    create_brief_with_subsections(tmp_path, section_bodies={4: body})
+    result = check_primary_document_section_structure(tmp_path)
+    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert reason in result["message"]
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        (
+            "**Статус:** KNOWN\n\n### Источники\n\n- Источник\n\n### Содержание\n\nТекст.",
+            "reserved H3 subsections are out of order",
+        ),
+        (
+            "**Статус:** KNOWN\n\n### Дополнительно\n\nТекст.\n\n"
+            "### Содержание\n\nТекст.\n\n### Источники\n\n- Источник",
+            "additional H3 must follow",
+        ),
+        (
+            "**Статус:** KNOWN\n\n### Содержание\n\nТекст.\n\n### Дополнительно\n\n"
+            "### Источники\n\n- Источник",
+            "additional H3 must follow",
+        ),
+        (
+            "**Статус:** KNOWN\n\n> ### Содержание\n> Текст.\n\n### Источники\n\n- Источник",
+            "missing required H3 'Содержание'",
+        ),
+        (
+            "**Статус:** KNOWN\n\n- ### Содержание\n  Текст.\n\n### Источники\n\n- Источник",
+            "missing required H3 'Содержание'",
+        ),
+        (
+            "**Статус:** KNOWN\n\n#### Посторонний заголовок\n\n"
+            "### Содержание\n\nТекст.\n\n### Источники\n\n- Источник",
+            "H4–H6 must be inside",
+        ),
+        ("**Статус:** KNOWN", "missing required H3 'Содержание'"),
+    ],
+)
+def test_section_structure_heading_order_and_level(tmp_path, body, reason):
+    """Проверяет порядок, точные зарезервированные H3 и уровень заголовков."""
+
+    create_brief_with_subsections(tmp_path, section_bodies={4: body})
+    result = check_primary_document_section_structure(tmp_path)
+    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert reason in result["message"]
+
+
+@pytest.mark.parametrize("subsection", ["Источники", "Открытые вопросы"])
+@pytest.mark.parametrize(
+    "invalid_list",
+    [
+        pytest.param("", id="empty"),
+        pytest.param("Текст без списка.", id="unstructured"),
+        pytest.param("1. Пункт", id="ordered"),
+        pytest.param("-", id="empty-item"),
+        pytest.param("- []()", id="empty-link"),
+        pytest.param("- ![]()", id="empty-image"),
+        pytest.param("- &#32;", id="whitespace-entity"),
+        pytest.param("- Первый\n-", id="partly-empty"),
+        pytest.param("- Первый\n    1. Нумерованный", id="nested-ordered"),
+        pytest.param("- Первый\n    -", id="nested-empty"),
+        pytest.param("-\n    - Вложенный", id="parent-without-content"),
+        pytest.param("- Пункт\n\nПосторонний абзац.", id="text-after"),
+        pytest.param("Перед списком текст.\n\n- Пункт", id="text-before"),
+        pytest.param("#### Заголовок\n\n- Пункт", id="heading-in-list-subsection"),
+        pytest.param("> - Пункт в цитате", id="nested-only"),
+    ],
+)
+def test_section_structure_invalid_bullet_lists(tmp_path, subsection, invalid_list):
+    """Источники и вопросы должны содержать только непустые маркированные списки."""
+
+    body = valid_area_body(questions="- Вопрос?")
+    if subsection == "Источники":
+        body = body.replace("- Интервью с сотрудником", invalid_list)
+    else:
+        body = body.replace("- Вопрос?", invalid_list)
+    create_brief_with_subsections(tmp_path, section_bodies={4: body})
+    result = check_primary_document_section_structure(tmp_path)
+    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert f"H3 '{subsection}' must contain only nonempty bullet-list items" in result["message"]
+
+
+@pytest.mark.parametrize("notes", ["### Заголовок", "#### Заголовок", "##### Заголовок", "###### Заголовок", "> ### Вложенный"])
+def test_section_structure_notes_forbid_subsections(tmp_path, notes):
+    """Любой распознанный H3–H6 в разделе 15 приводит к FAIL."""
+
+    create_brief_with_subsections(tmp_path, notes=notes)
+    result = check_primary_document_section_structure(tmp_path)
+    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert "Section 15." in result["message"]
+
+
+def test_section_structure_aggregate_violations(tmp_path):
+    """Диагностика содержит все ошибочные области, включая свободные заметки."""
+
+    create_brief_with_subsections(
+        tmp_path,
+        section_bodies={
+            1: valid_area_body(content=""),
+            4: valid_area_body().replace("### Источники", "### Ссылки"),
+            7: valid_area_body("UNKNOWN").replace("### Обоснование UNKNOWN", "### Дополнение"),
+            14: valid_area_body(questions="Текст без списка"),
+        },
+        notes="### Запрещённый подраздел",
+    )
+    result = check_primary_document_section_structure(tmp_path)
+    assert_result(result, "PBIQG-STR-008", "FAIL")
+    sections = [f"Section {number}." for number in (1, 4, 7, 14, 15)]
+    assert all(section in result["message"] for section in sections)
+    positions = [result["message"].index(section) for section in sections]
+    assert positions == sorted(positions)
+    assert "Section 2." not in result["message"]
+
+
+def test_section_structure_preamble_not_content(tmp_path):
+    """Текст до первого H3 или в соседнем H3 не заполняет пустое Содержание."""
+
+    body = valid_area_body(content="").replace(
+        "### Содержание", "Текст вне подраздела.\n\n### Содержание"
+    )
+    create_brief_with_subsections(tmp_path, section_bodies={4: body})
+    result = check_primary_document_section_structure(tmp_path)
+    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert "empty required H3 'Содержание'" in result["message"]
+
+
+def test_section_structure_missing_brief(tmp_path):
+    """Отсутствующий документ при прямом вызове возвращает FAIL."""
+
+    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-008", "FAIL")
+
+
+def test_section_structure_missing_front_matter(tmp_path):
+    """Невозможность выделения Markdown-части возвращает FAIL."""
+
+    write_primary_document(tmp_path, VALID_H1)
+    result = check_primary_document_section_structure(tmp_path)
+    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert "YAML front matter" in result["message"]
+
+
+def test_section_structure_parser_error(tmp_path, monkeypatch):
+    """Исключение в Markdown-парсере не выходит из проверки."""
+
+    create_brief_with_subsections(tmp_path)
+    mock_markdown_parser_failure(monkeypatch)
+    result = check_primary_document_section_structure(tmp_path)
+    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert "Simulated parser failure" in result["message"]
+
+
+def test_section_structure_missing_h2(tmp_path):
+    """При прямом вызове неполный набор H2 не считается успешной проверкой."""
+
+    create_primary_document(tmp_path, "\n\n".join([VALID_H1, REQUIRED_H2[0], valid_area_body()]))
+    result = check_primary_document_section_structure(tmp_path)
+    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert "STR-006" in result["message"]
+
+
+def test_section_structure_invalid_initial_status(tmp_path):
+    """Без допустимого статуса невозможно определить условные подразделы."""
+
+    create_brief_with_subsections(tmp_path, section_bodies={4: valid_area_body("INVALID")})
+    result = check_primary_document_section_structure(tmp_path)
+    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert "Section 4." in result["message"]
+    assert "STR-007" in result["message"]
+
+
+def test_all_eight_checks_on_one_brief(tmp_path):
+    """Подтверждает совместимость восьми проверок и неизменность исходного брифа."""
+
+    (tmp_path / "concept.md").write_text("# Концепция", encoding="utf-8")
+    brief = create_brief_with_subsections(
+        tmp_path,
+        section_bodies={
+            4: valid_area_body("PARTIALLY_KNOWN", questions="- Что уточнить?"),
+            7: valid_area_body("UNKNOWN", content=""),
+            11: valid_area_body("UNANSWERED", content=""),
+            14: valid_area_body("NOT_APPLICABLE").replace(
+                "- Интервью с сотрудником", "- [Дополнительный материал](concept.md)"
+            ),
+        },
+        notes="Свободные заметки",
+    )
+    original = brief.read_bytes()
+    checks = [
+        (check_primary_document, "PBIQG-STR-001"),
+        (check_primary_document_readable, "PBIQG-STR-002"),
+        (check_primary_document_markdown_parse, "PBIQG-STR-004"),
+        (check_supplementary_materials, "PBIQG-STR-003"),
+        (check_primary_document_title, "PBIQG-STR-005"),
+        (check_primary_document_sections, "PBIQG-STR-006"),
+        (check_primary_document_section_statuses, "PBIQG-STR-007"),
+        (check_primary_document_section_structure, "PBIQG-STR-008"),
     ]
     for check, check_id in checks:
         material_check = check_id == "PBIQG-STR-003"

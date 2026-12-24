@@ -12,6 +12,7 @@ from uuid import UUID
 
 import yaml
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
 
 # Постоянные идентификаторы проверок Product Brief Input Quality Gate.
 STR_001 = "PBIQG-STR-001"
@@ -21,6 +22,7 @@ STR_004 = "PBIQG-STR-004"
 STR_005 = "PBIQG-STR-005"
 STR_006 = "PBIQG-STR-006"
 STR_007 = "PBIQG-STR-007"
+STR_008 = "PBIQG-STR-008"
 
 
 PRIMARY_DOCUMENT_TITLE = "Бизнес-бриф продукта"
@@ -543,4 +545,222 @@ def check_primary_document_section_statuses(project_root: Path) -> dict:
         **result,
         "status": "PASS",
         "message": "All 14 mandatory sections have one valid status at the beginning.",
+    }
+
+
+# ---------------------------------------------------------------------------
+# PBIQG-STR-008 — Проверка внутренней структуры тематических областей
+# ---------------------------------------------------------------------------
+
+CONTENT_SUBSECTION = "Содержание"
+SOURCES_SUBSECTION = "Источники"
+UNKNOWN_JUSTIFICATION = "Обоснование UNKNOWN"
+NOT_APPLICABLE_JUSTIFICATION = "Обоснование NOT_APPLICABLE"
+QUESTIONS_SUBSECTION = "Открытые вопросы"
+
+RESERVED_SUBSECTIONS = (
+    CONTENT_SUBSECTION,
+    SOURCES_SUBSECTION,
+    UNKNOWN_JUSTIFICATION,
+    NOT_APPLICABLE_JUSTIFICATION,
+    QUESTIONS_SUBSECTION,
+)
+JUSTIFICATION_BY_STATUS = {
+    "UNKNOWN": UNKNOWN_JUSTIFICATION,
+    "NOT_APPLICABLE": NOT_APPLICABLE_JUSTIFICATION,
+}
+
+
+def _inline_has_content(token: Token) -> bool:
+    """Отличает содержимое от пустой разметки без оценки смысла.
+
+    Непустой текст, адрес ссылки или изображения — формальное содержимое;
+    пустая ссылка, пустое изображение и пробельные символы сами по себе — нет.
+    """
+
+    if token.type != "inline":
+        return False
+    return any(
+        (child.type in {"text", "code_inline", "image"} and child.content.strip())
+        or (child.type == "link_open" and (child.attrGet("href") or "").strip())
+        or (child.type == "image" and (child.attrGet("src") or "").strip())
+        for child in token.children or []
+    )
+
+
+def _has_nonempty_paragraph(tokens: list[Token]) -> bool:
+    """Ищет содержимое абзаца, в том числе в пункте списка.
+
+    Заголовок, пустой блок и кодовый блок сами по себе не заполняют подраздел.
+    Ссылка и изображение в абзаце учитываются как формальное содержимое.
+    """
+
+    return any(
+        token.type == "paragraph_open" and _inline_has_content(tokens[index + 1])
+        for index, token in enumerate(tokens)
+    )
+
+
+def _is_nonempty_bullet_list(tokens: list[Token]) -> bool:
+    """Проверяет, что подраздел состоит из непустых маркированных списков.
+
+    У каждого пункта, включая родительский пункт вложенного списка, должно
+    быть собственное содержимое. Текст вне списка и нумерация недопустимы.
+    """
+
+    if not any(token.type == "bullet_list_open" and token.level == 0 for token in tokens):
+        return False
+    if any(
+        token.type in {"ordered_list_open", "heading_open"}
+        or (
+            token.level == 0
+            and token.type not in {"bullet_list_open", "bullet_list_close"}
+        )
+        for token in tokens
+    ):
+        return False
+
+    # Стек различает собственный текст пункта и текст его вложенных пунктов.
+    item_has_content = []
+    for index, token in enumerate(tokens):
+        if token.type == "list_item_open":
+            item_has_content.append(False)
+        elif token.type == "paragraph_open" and item_has_content:
+            if _inline_has_content(tokens[index + 1]):
+                item_has_content[-1] = True
+        elif token.type == "list_item_close":
+            if not item_has_content.pop():
+                return False
+    return True
+
+
+def _check_area_subsections(tokens: list[Token], status: str) -> list[str]:
+    """Возвращает структурные нарушения одной обязательной области.
+
+    Границы подразделов определяются H3 верхнего уровня; заголовки в цитатах
+    и списках не могут заменять зарезервированные подразделы.
+    """
+
+    headings = [
+        (index, tokens[index + 1].content)
+        for index, token in enumerate(tokens)
+        if token.type == "heading_open" and token.tag == "h3" and token.level == 0
+    ]
+    titles = [title for _, title in headings]
+    reasons = []
+
+    required = [CONTENT_SUBSECTION, SOURCES_SUBSECTION]
+    justification = JUSTIFICATION_BY_STATUS.get(status)
+    if justification:
+        required.append(justification)
+
+    if not titles or titles[0] != CONTENT_SUBSECTION:
+        reasons.append(f"first H3 must be '{CONTENT_SUBSECTION}'")
+    for title in required:
+        if title not in titles:
+            reasons.append(f"missing required H3 '{title}'")
+    for title in RESERVED_SUBSECTIONS:
+        if titles.count(title) > 1:
+            reasons.append(f"duplicate reserved H3 '{title}'")
+        if title in JUSTIFICATION_BY_STATUS.values() and title != justification and title in titles:
+            reasons.append(f"H3 '{title}' is forbidden for status {status}")
+
+    # Сравниваем порядок зарезервированных H3 независимо от наличия
+    # необязательных подразделов; дополнительные H3 могут быть только в конце.
+    reserved = [title for title in titles if title in RESERVED_SUBSECTIONS]
+    if reserved != sorted(reserved, key=RESERVED_SUBSECTIONS.index):
+        reasons.append("reserved H3 subsections are out of order")
+    additional_seen = False
+    for title in titles:
+        if title not in RESERVED_SUBSECTIONS:
+            additional_seen = True
+        elif additional_seen:
+            reasons.append("additional H3 must follow all required and conditional H3")
+            break
+
+    before_first = tokens[:headings[0][0]] if headings else tokens
+    if any(token.type == "heading_open" and token.tag in {"h4", "h5", "h6"} for token in before_first):
+        reasons.append("H4–H6 must be inside a free-content H3 subsection")
+
+    for index, (start, title) in enumerate(headings):
+        end = headings[index + 1][0] if index + 1 < len(headings) else len(tokens)
+        subsection = tokens[start + 3:end]
+
+        if title in (SOURCES_SUBSECTION, QUESTIONS_SUBSECTION):
+            if not _is_nonempty_bullet_list(subsection):
+                reasons.append(f"H3 '{title}' must contain only nonempty bullet-list items")
+        elif (
+            title in JUSTIFICATION_BY_STATUS.values()
+            or (title == CONTENT_SUBSECTION and status in {"KNOWN", "PARTIALLY_KNOWN"})
+        ) and not _has_nonempty_paragraph(subsection):
+            reasons.append(f"empty required H3 '{title}'")
+
+    return reasons
+
+
+def check_primary_document_section_structure(project_root: Path) -> dict:
+    """Проверяет подразделы 14 обязательных тематических областей и раздел 15.
+
+    После STR-007 использует статус для определения обязательных, условных
+    и запрещённых H3. Собирает все нарушения, не оценивая смысл сведений.
+    """
+
+    result = {
+        "check_id": STR_008,
+        "path": PRIMARY_DOCUMENT_PATH.as_posix(),
+        "status": "FAIL",
+    }
+
+    try:
+        _, markdown_text = _read_brief_parts(project_root)
+        tokens = MarkdownIt().parse(markdown_text)
+        lines = markdown_text.split("\n")
+        headings = [
+            (index, tokens[index + 1].content, *token.map)
+            for index, token in enumerate(tokens)
+            if token.type == "heading_open" and token.tag == "h2" and token.level == 0
+        ]
+        names = tuple(title for _, title, _, _ in headings)
+        if names not in (REQUIRED_SECTIONS, REQUIRED_SECTIONS + (OPTIONAL_SECTION,)):
+            return {**result, "message": "Cannot identify all mandatory H2 sections; STR-006 must pass."}
+
+        valid_status_lines = {
+            f"{SECTION_STATUS_LABEL} {status}": status for status in ALLOWED_SECTION_STATUSES
+        }
+        violations = []
+
+        for index, (start, title, _, heading_end) in enumerate(headings):
+            section_end = headings[index + 1][0] if index + 1 < len(headings) else len(tokens)
+            section = tokens[start + 3:section_end]
+            if title == OPTIONAL_SECTION:
+                if any(
+                    token.type == "heading_open" and token.tag in {"h3", "h4", "h5", "h6"}
+                    for token in section
+                ):
+                    violations.append(f"Section {title}: H3–H6 subsections are not allowed.")
+                continue
+
+            # STR-007 уже проверяет формат и уникальность статуса. Здесь
+            # получаем его значение для выбора правил конкретной области.
+            line_end = headings[index + 1][2] if index + 1 < len(headings) else len(lines)
+            first_line = next((line for line in lines[heading_end:line_end] if line.strip()), "")
+            status = valid_status_lines.get(first_line)
+            if status is None:
+                violations.append(f"Section {title}: cannot determine valid initial status; STR-007 must pass.")
+                continue
+
+            reasons = _check_area_subsections(section, status)
+            if reasons:
+                violations.append(f"Section {title}: {'; '.join(reasons)}.")
+
+    except Exception as error:
+        return {**result, "message": f"Primary business brief section structure cannot be checked: {error}"}
+
+    if violations:
+        return {**result, "message": " ".join(violations)}
+
+    return {
+        **result,
+        "status": "PASS",
+        "message": "All mandatory sections have valid subdivision structure; optional notes have no subsections.",
     }
