@@ -1,8 +1,10 @@
+"""Модульные тесты структурных проверок PBIQG (STR-001–STR-006)."""
+
 from textwrap import dedent
 
 import pytest
 
-from sdlc_platform.product_brief_gate import (
+from sdlc_platform.features.pbiqg.structural_checks import (
     check_primary_document,
     check_primary_document_markdown_parse,
     check_primary_document_readable,
@@ -13,7 +15,7 @@ from sdlc_platform.product_brief_gate import (
 
 
 def create_primary_document(project_root, content):
-    """Создаёт основной бизнес-бриф во временном проекте."""
+    """Создаёт тестовый бриф по установленному пути и возвращает путь к файлу."""
 
     brief = project_root / "docs" / "common" / "business-brief.md"
     brief.parent.mkdir(parents=True, exist_ok=True)
@@ -24,9 +26,14 @@ def create_primary_document(project_root, content):
 
     return brief
 
-# STR-001: проверка наличия основного бизнес-брифа.
+
+# ---------------------------------------------------------------------------
+# PBIQG-STR-001 — Тесты проверки наличия основного бизнес-брифа
+# ---------------------------------------------------------------------------
 
 def test_primary_document_exists(tmp_path):
+    """Подтверждает PASS при наличии основного файла."""
+
     create_primary_document(tmp_path, "# Бизнес-бриф продукта")
 
     result = check_primary_document(tmp_path)
@@ -36,15 +43,21 @@ def test_primary_document_exists(tmp_path):
 
 
 def test_primary_document_missing(tmp_path):
+    """Подтверждает FAIL при отсутствии основного файла."""
+
     result = check_primary_document(tmp_path)
 
     assert result["check_id"] == "PBIQG-STR-001"
     assert result["status"] == "FAIL"
 
 
-# STR-002: проверка кодировки и возможности чтения основного брифа.
+# ---------------------------------------------------------------------------
+# PBIQG-STR-002 — Тесты проверки читаемости основного бизнес-брифа
+# ---------------------------------------------------------------------------
 
 def test_primary_document_readable(tmp_path):
+    """Подтверждает PASS для читаемого UTF-8."""
+
     create_primary_document(tmp_path, "# Бизнес-бриф продукта")
 
     result = check_primary_document_readable(tmp_path)
@@ -54,6 +67,8 @@ def test_primary_document_readable(tmp_path):
 
 
 def test_primary_document_invalid_encoding(tmp_path):
+    """Ожидает FAIL при недопустимой последовательности байтов UTF-8."""
+
     brief = tmp_path / "docs" / "common" / "business-brief.md"
     brief.parent.mkdir(parents=True)
     brief.write_bytes(b"\xff\xfe\xfa")
@@ -64,9 +79,13 @@ def test_primary_document_invalid_encoding(tmp_path):
     assert result["status"] == "FAIL"
 
 
-# STR-003: проверка доступности дополнительных материалов.
+# ---------------------------------------------------------------------------
+# PBIQG-STR-003 — Тесты проверки доступности дополнительных материалов
+# ---------------------------------------------------------------------------
 
 def test_supplementary_markdown_and_image_available(tmp_path):
+    """Проверяет допуск существующих локальных файлов Markdown и PNG."""
+
     # Создаём основной бриф со ссылками на два дополнительных материала.
     create_primary_document(
         tmp_path,
@@ -95,6 +114,8 @@ def test_supplementary_markdown_and_image_available(tmp_path):
 
 
 def test_supplementary_material_missing(tmp_path):
+    """Проверяет диагностику отсутствующего локального материала."""
+
     create_primary_document(
         tmp_path,
         "[Дополнительный документ](docs/common/concept.md)",
@@ -107,6 +128,8 @@ def test_supplementary_material_missing(tmp_path):
 
 
 def test_unsupported_supplementary_material_format(tmp_path):
+    """Проверяет отказ для неподдерживаемого расширения файла."""
+
     create_primary_document(
         tmp_path,
         "[Документ](docs/common/concept.pdf)",
@@ -119,6 +142,8 @@ def test_unsupported_supplementary_material_format(tmp_path):
 
 
 def test_external_links_are_ignored(tmp_path):
+    """Подтверждает, что внешние ссылки не влияют на результат."""
+
     create_primary_document(
         tmp_path,
         """
@@ -134,6 +159,8 @@ def test_external_links_are_ignored(tmp_path):
 
 
 def test_duplicate_material_links_are_checked_once(tmp_path):
+    """Проверяет удаление повторов в списке недоступных ссылок."""
+
     create_primary_document(
         tmp_path,
         """
@@ -149,6 +176,8 @@ def test_duplicate_material_links_are_checked_once(tmp_path):
 
 
 def test_material_outside_project_is_not_accessed(tmp_path):
+    """Проверяет результат FAIL для ссылки за пределы репозитория."""
+
     create_primary_document(
         tmp_path,
         "[Внешний файл](../external.md)",
@@ -159,9 +188,14 @@ def test_material_outside_project_is_not_accessed(tmp_path):
     assert result["status"] == "FAIL"
     assert result["unavailable"] == ["../external.md"]
 
-# STR-004: проверка возможности разбора Markdown.
+
+# ---------------------------------------------------------------------------
+# PBIQG-STR-004 — Тесты проверки возможности разбора Markdown
+# ---------------------------------------------------------------------------
 
 def test_primary_document_markdown_parse(tmp_path):
+    """Проверяет технический разбор документа с разными конструкциями Markdown."""
+
     create_primary_document(
         tmp_path,
         """
@@ -185,15 +219,19 @@ def test_primary_document_markdown_parse(tmp_path):
 
 
 def test_primary_document_markdown_parse_error(tmp_path, monkeypatch):
+    """Проверяет возврат FAIL и диагностики при исключении парсера."""
+
     create_primary_document(tmp_path, "# Бизнес-бриф продукта")
 
     # Имитируем критический сбой Markdown-парсера.
     class FailingMarkdownParser:
         def parse(self, markdown_text):
+            """Имитирует технический отказ Markdown-парсера."""
+
             raise RuntimeError("Simulated parser failure")
 
     monkeypatch.setattr(
-        "sdlc_platform.product_brief_gate.MarkdownIt",
+        "sdlc_platform.features.pbiqg.structural_checks.MarkdownIt",
         FailingMarkdownParser,
     )
 
@@ -204,9 +242,13 @@ def test_primary_document_markdown_parse_error(tmp_path, monkeypatch):
     assert "Simulated parser failure" in result["message"]
 
 
-# STR-005: проверка обязательного заголовка документа.
+# ---------------------------------------------------------------------------
+# PBIQG-STR-005 — Тесты проверки обязательного заголовка H1
+# ---------------------------------------------------------------------------
 
 def test_primary_document_title_valid(tmp_path):
+    """Подтверждает PASS для единственного обязательного H1."""
+
     create_primary_document(
         tmp_path,
         """\
@@ -225,6 +267,8 @@ def test_primary_document_title_valid(tmp_path):
 
 
 def test_primary_document_title_missing(tmp_path):
+    """Проверяет FAIL при отсутствии заголовка H1."""
+
     create_primary_document(
         tmp_path,
         "## 1. Общая информация о продукте",
@@ -236,6 +280,8 @@ def test_primary_document_title_missing(tmp_path):
 
 
 def test_primary_document_title_wrong(tmp_path):
+    """Проверяет FAIL при несовпадении текста H1 с эталоном."""
+
     create_primary_document(
         tmp_path,
         "# Неверное название",
@@ -247,6 +293,8 @@ def test_primary_document_title_wrong(tmp_path):
 
 
 def test_primary_document_title_duplicate(tmp_path):
+    """Проверяет FAIL при повторе обязательного H1."""
+
     create_primary_document(
         tmp_path,
         """\
@@ -262,6 +310,8 @@ def test_primary_document_title_duplicate(tmp_path):
 
 
 def test_primary_document_title_additional_h1(tmp_path):
+    """Проверяет FAIL при наличии дополнительного H1."""
+
     create_primary_document(
         tmp_path,
         """\
@@ -276,7 +326,10 @@ def test_primary_document_title_additional_h1(tmp_path):
     assert result["status"] == "FAIL"
 
 
-# STR-006: эталонные заголовки из спецификации бизнес-брифа.
+# ---------------------------------------------------------------------------
+# PBIQG-STR-006 — Тесты проверки состава и порядка разделов H2
+# ---------------------------------------------------------------------------
+
 REQUIRED_H2 = [
     "## 1. Общая информация о продукте",
     "## 2. Бизнес-проблема / возможность",
@@ -321,6 +374,8 @@ NOTES_H2 = "## 15. Свободные заметки сотрудника"
     ],
 )
 def test_primary_document_sections(tmp_path, headings, status):
+    """Проверяет два допустимых и девять недопустимых вариантов H2."""
+
     create_primary_document(tmp_path, "\n\n".join(["# Бизнес-бриф продукта", *headings]))
 
     result = check_primary_document_sections(tmp_path)

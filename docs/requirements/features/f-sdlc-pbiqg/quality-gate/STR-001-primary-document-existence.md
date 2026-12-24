@@ -71,10 +71,10 @@ summary: >-
 - `test_primary_document_exists`
 - `test_primary_document_missing`
 
-Файл тестов: `tests/unit/test_product_brief_gate.py`
+Файл тестов: `tests/unit/features/pbiqg/test_structural_checks.py`
 
 ## 11. Реализация
 
-Модуль: `src/sdlc_platform/product_brief_gate.py`
+Модуль: `src/sdlc_platform/features/pbiqg/structural_checks.py`
 
 Функция: `check_primary_document(project_root: Path) -> dict`

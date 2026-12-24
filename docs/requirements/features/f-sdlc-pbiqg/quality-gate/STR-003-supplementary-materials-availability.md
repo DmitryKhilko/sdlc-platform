@@ -111,7 +111,7 @@ summary: >-
 - проверку валидности PNG по внутренней структуре изображения;
 - семантический анализ дополнительных материалов;
 - проверку доступности внешних URL;
-- полную проверку безопасности путей, предназначенную для STR-004;
+- расширенную проверку безопасности путей за пределами базовой проверки границ репозитория;
 - анализ циклических ссылок между документами.
 
 Для PNG на данном этапе проверяется только возможность прочитать файл.
@@ -125,10 +125,10 @@ summary: >-
 - `test_duplicate_material_links_are_checked_once`
 - `test_material_outside_project_is_not_accessed`
 
-Файл тестов: `tests/unit/test_product_brief_gate.py`
+Файл тестов: `tests/unit/features/pbiqg/test_structural_checks.py`
 
 ## 12. Реализация
 
-Модуль: `src/sdlc_platform/product_brief_gate.py`
+Модуль: `src/sdlc_platform/features/pbiqg/structural_checks.py`
 
 Функция: `check_supplementary_materials(project_root: Path) -> dict`

@@ -110,8 +110,9 @@ summary: >-
 
 ## 10. Автоматизированные тесты
 
-В `tests/unit/test_product_brief_gate.py` параметризованный тест `test_primary_document_sections` охватывает
-11 сценариев. Повторный запуск в облачной среде 25 декабря 2026 года подтвердил успешное прохождение всех 11.
+В `tests/unit/features/pbiqg/test_structural_checks.py` параметризованный тест
+`test_primary_document_sections` охватывает 11 сценариев. Повторный запуск в облачной среде 25 декабря 2026 года
+подтвердил успешное прохождение всех 11.
 [Полный набор тестов](../../../business-context/implementation-status.md) — 29 из 29.
 
 Для каждого сценария создать бриф во временном каталоге с помощью `create_primary_document`.
@@ -135,7 +136,8 @@ summary: >-
 ## 11. Реализация
 
 Проверка реализована в модуле
-`src/sdlc_platform/product_brief_gate.py` — `check_primary_document_sections(project_root: Path) -> dict`.
+`src/sdlc_platform/features/pbiqg/structural_checks.py` —
+`check_primary_document_sections(project_root: Path) -> dict`.
 
 Для работы с путями и разбора Markdown достаточно стандартного модуля `pathlib` и подключённой зависимости
 `markdown-it-py`.
