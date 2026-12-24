@@ -1,3 +1,13 @@
+---
+id: 01a2a92e-0d70-7ce5-93f2-f037f7ea52a3
+title: "Инструкции для ИИ-агентов в sdlc-platform"
+type: agent-instructions
+status: active
+summary: >-
+  Обязательные инструкции для ИИ-агентов: границы проекта, источники требований, оформление изменений, проверки и
+  полномочия. Читать перед работой в репозитории.
+---
+
 # Инструкции для ИИ-агентов в sdlc-platform
 
 ## 1. Назначение и границы проекта
@@ -19,7 +29,8 @@
 Методология редакции 0.2 согласована владельцем проекта 24 декабря 2026 года.
 При выборе решений соблюдай стратегические принципы из vision-and-scope.md, включая Specification-first,
 Traceability, Local-first, Model-agnostic, Vendor-neutral, Human-in-the-loop, Quality-driven, Git-based,
-Reuse-first, Hybrid validation, Agent-readable, Architecture integrity, Controlled autonomy и Continuous improvement.
+Reuse-first, Hybrid validation, Agent-readable, Knowledge and context management, Architecture integrity,
+Controlled autonomy и Continuous improvement.
 Организационная независимость — верхнеуровневая цель; сохраняй
 знания в репозитории, чтобы работу мог продолжить другой специалист. Не вводи инфраструктуру
 будущих этапов в первый MVP. Оцени возможность использования готовых подходящих компонентов
@@ -125,6 +136,17 @@ Reuse-first, Hybrid validation, Agent-readable, Architecture integrity, Controll
 - Отчёты PBIQG хранятся под контролем Git в `artifacts/product-brief-input-gate/`
   репозитория продукта. Не добавляй этот каталог в `.gitignore`.
 - Сохраняй Markdown в UTF-8 без BOM с завершающим переводом строки.
+- Markdown-документы репозитория самой платформы начинаются с YAML front matter: `id`, `title`,
+  `type`, `status` и `summary`. Поле `tags` не используется.
+- `id` — уникальный UUID версии 7 в нижнем регистре; сохраняй его при всех последующих изменениях
+  и перемещениях документа. Это ID документа, а не ID описанных в нём целей, требований, фичей или проверок.
+- `title` соответствует заголовку документа, `type` обозначает его категорию, `summary` кратко описывает
+  содержание и условия обращения к документу.
+- `status` отражает применимость документа как источника знаний, а не утверждение бизнес-артефакта.
+  Используй `active`, `draft` или `deprecated` только при наличии подтверждения; при отсутствии сведений
+  оставляй `null`. Не считай метаданные самостоятельным основанием для присвоения статуса `Approved`.
+- Эти правила не изменяют формат продуктового бизнес-брифа или иных артефактов в репозиториях продуктов:
+  в первом MVP для бизнес-брифа YAML front matter не используется.
 
 ### Правила оформления Markdown
 

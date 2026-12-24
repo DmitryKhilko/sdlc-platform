@@ -1,3 +1,13 @@
+---
+id: 01a2a92e-0d70-71f9-9414-5d0d3bf32b5d
+title: "Product Brief Input Quality Gate (PBIQG)"
+type: specification
+status: active
+summary: >-
+  Спецификация Product Brief Input Quality Gate: входы, последовательность проверок, результаты, контрольные сценарии и
+  границы первого MVP. Читать при работе над PBIQG.
+---
+
 # Product Brief Input Quality Gate (PBIQG)
 
 ## 1. Назначение
