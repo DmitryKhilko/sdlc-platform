@@ -65,20 +65,29 @@ REQUIRED_METADATA_FIELDS = {"id", "title", "type", "status", "summary"}
 def _read_primary_document(project_root: Path) -> str:
     """Читает бриф строго в UTF-8 без BOM и приводит переводы строк к LF."""
 
-    data = (project_root / PRIMARY_DOCUMENT_PATH).read_bytes()
-    if data.startswith(BOM_UTF8):
+    return _decode_markdown((project_root / PRIMARY_DOCUMENT_PATH).read_bytes(), primary=True)
+
+
+def _decode_markdown(data: bytes, *, primary: bool = False) -> str:
+    """Нормализует только переводы строк. Запрет BOM относится к основному брифу."""
+    if primary and data.startswith(BOM_UTF8):
         raise ValueError("Основной бизнес-бриф содержит метку BOM в UTF-8.")
     return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _read_brief_parts(project_root: Path) -> tuple[str, str]:
+    """Читает бриф и выделяет его части для структурных проверок."""
+    return _split_brief(_read_primary_document(project_root))
+
+
+def _split_brief(text: str) -> tuple[str, str]:
     """Возвращает исходные YAML и Markdown без разделителей front matter.
 
     Проверяет только физические границы блока; валидность полей проверяет
     STR-004. Строки Markdown сохраняются без удаления пробелов.
     """
 
-    lines = _read_primary_document(project_root).split("\n")
+    lines = text.split("\n")
     if lines[0] != "---":
         raise ValueError("Заголовок YAML должен начинаться с '---' в первой строке.")
     try:
@@ -86,6 +95,49 @@ def _read_brief_parts(project_root: Path) -> tuple[str, str]:
     except ValueError:
         raise ValueError("Заголовок YAML не содержит закрывающий разделитель '---'.") from None
     return "\n".join(lines[1:closing_index]), "\n".join(lines[closing_index + 1:])
+
+
+def _material_links(markdown: str) -> list[str]:
+    """Извлекает уникальные адреса в порядке появления в Markdown брифа."""
+    tokens = MarkdownIt().parse(markdown)
+    # Из inline-токенов парсера извлекаются адреса ссылок и изображений.
+    material_links = []
+
+    for token in tokens:
+        if token.type != "inline":
+            continue
+
+        for child in token.children or []:
+            if child.type == "link_open":
+                material_links.append(child.attrs.get("href", ""))
+
+            elif child.type == "image":
+                material_links.append(child.attrs.get("src", ""))
+
+    # Убираем пустые и повторяющиеся ссылки, сохраняя исходный порядок.
+    return list(dict.fromkeys(link for link in material_links if link))
+
+
+def _resolve_source(project_root: Path, path: Path) -> Path:
+    """Проверяет границу проекта после раскрытия ссылок и до чтения файла."""
+    resolved = (project_root / path).resolve()
+    if not resolved.is_relative_to(project_root.resolve()):
+        raise ValueError("Источник находится за пределами репозитория")
+    if not resolved.is_file():
+        raise ValueError("Источник отсутствует или не является обычным файлом")
+    return resolved
+
+
+def _local_material(project_root: Path, link: str) -> tuple[Path, str] | None:
+    """Для файловой ссылки возвращает разрешённый путь и расширение исходной ссылки."""
+    parsed = urlsplit(link)
+    if parsed.scheme or parsed.netloc or not parsed.path:
+        return None
+    path = Path(unquote(parsed.path))
+    suffix = path.suffix.lower()
+    if suffix not in SUPPORTED_MATERIAL_FORMATS:
+        raise ValueError("Неподдерживаемый формат материала")
+    return _resolve_source(project_root, path), suffix
 
 
 class _UniqueKeySafeLoader(yaml.SafeLoader):
@@ -227,7 +279,7 @@ def check_supplementary_materials(project_root: Path) -> dict:
     # STR-004 проверяет корректность YAML; здесь интересует только Markdown.
     try:
         _, markdown_text = _read_brief_parts(project_root)
-        tokens = MarkdownIt().parse(markdown_text)
+        material_links = _material_links(markdown_text)
     except Exception as error:
         return {
             "check_id": STR_003,
@@ -236,61 +288,13 @@ def check_supplementary_materials(project_root: Path) -> dict:
             "unavailable": [],
         }
 
-    # Из inline-токенов парсера извлекаются адреса ссылок и изображений.
-    material_links = []
-
-    for token in tokens:
-        if token.type != "inline":
-            continue
-
-        for child in token.children or []:
-            if child.type == "link_open":
-                material_links.append(child.attrs.get("href", ""))
-
-            elif child.type == "image":
-                material_links.append(child.attrs.get("src", ""))
-
-    # Убираем пустые и повторяющиеся ссылки, сохраняя исходный порядок.
-    material_links = list(dict.fromkeys(link for link in material_links if link))
-
     unavailable = []
-
     for link in material_links:
         try:
-            parsed_link = urlsplit(link)
-        except ValueError:
-            unavailable.append(link)
-            continue
-
-        # Внешние ссылки не являются материалами проектного репозитория.
-        if parsed_link.scheme or parsed_link.netloc:
-            continue
-
-        # У ссылки может быть якорь или query-параметры.
-        # Для поиска файла используем только путь.
-        relative_path = Path(unquote(parsed_link.path))
-
-        # Ссылки без пути, например только на якорь документа,
-        # не обозначают отдельный дополнительный материал.
-        if not parsed_link.path:
-            continue
-
-        # Проверяем, что ссылка ведёт на поддерживаемый формат.
-        if relative_path.suffix.lower() not in SUPPORTED_MATERIAL_FORMATS:
-            unavailable.append(link)
-            continue
-
-        # Разрешаем путь от корня проекта и проверяем границу репозитория,
-        # включая переходы за его пределы через символические ссылки.
-        try:
-            material_path = (project_root / relative_path).resolve()
-            material_path.relative_to(project_root.resolve())
-            if not material_path.is_file():
-                unavailable.append(link)
-                continue
-
-            material_path.read_bytes()
-
+            material = _local_material(project_root, link)
+            if material is not None:
+                path, _ = material
+                path.read_bytes()
         except (OSError, ValueError, RuntimeError):
             unavailable.append(link)
 
