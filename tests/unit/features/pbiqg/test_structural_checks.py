@@ -454,7 +454,7 @@ def test_primary_document_yaml_boundaries(tmp_path, content):
     write_primary_document(tmp_path, content)
     result = check_primary_document_markdown_parse(tmp_path)
     assert_result(result, "PBIQG-STR-004", "FAIL")
-    assert "YAML front matter" in result["message"]
+    assert "Заголовок YAML" in result["message"]
 
 
 @pytest.mark.parametrize(
@@ -480,7 +480,7 @@ def test_primary_document_yaml_invalid_structure(tmp_path, metadata):
     result = check_primary_document_markdown_parse(tmp_path)
     assert_result(result, "PBIQG-STR-004", "FAIL")
     if metadata.count("summary") == 2:
-        assert "Duplicate YAML key" in result["message"]
+        assert "Повторяющийся ключ YAML" in result["message"]
 
 
 @pytest.mark.parametrize("field", ["id", "title", "type", "status", "summary"])
@@ -757,11 +757,11 @@ def test_primary_document_sections(tmp_path, headings, status):
 
     assert_result(result, "PBIQG-STR-006", status)
     if "> ## 5. Критерии успеха" in headings:
-        assert "Nested H2" in result["message"]
+        assert "Вложенный H2" in result["message"]
         assert "5. Критерии успеха" in result["message"]
     elif status == "FAIL":
-        assert "Optional final H2: 15. Свободные заметки сотрудника" in result["message"]
-        assert f"Found: {[heading[3:] for heading in headings]}" in result["message"]
+        assert "Необязательный последний H2: 15. Свободные заметки сотрудника" in result["message"]
+        assert f"Найдено: {[heading[3:] for heading in headings]}" in result["message"]
 
 
 def test_primary_document_sections_ignores_yaml_heading(tmp_path):
@@ -927,8 +927,8 @@ def test_section_statuses_invalid_record(tmp_path, section_body):
         # Setext H2 изменяет последовательность H2, поэтому STR-006 не может пройти.
         assert "STR-006" in result["message"]
     else:
-        assert "Section 4. Бизнес-цели:" in result["message"]
-        assert "Section 5." not in result["message"]
+        assert "Раздел 4. Бизнес-цели:" in result["message"]
+        assert "Раздел 5." not in result["message"]
 
 
 def test_section_statuses_aggregate_all_violations(tmp_path):
@@ -947,14 +947,14 @@ def test_section_statuses_aggregate_all_violations(tmp_path):
     result = check_primary_document_section_statuses(tmp_path)
     assert_result(result, "PBIQG-STR-007", "FAIL")
     message = result["message"]
-    expected = ["Section 1.", "Section 4.", "Section 7.", "Section 14."]
+    expected = ["Раздел 1.", "Раздел 4.", "Раздел 7.", "Раздел 14."]
     assert all(section in message for section in expected)
     assert [message.index(section) for section in expected] == sorted(message.index(section) for section in expected)
-    assert "missing status" in message
-    assert "first nonempty line" in message
-    assert "invalid status" in message
-    assert "duplicate status" in message
-    assert "Section 15." not in message
+    assert "нет статуса" in message
+    assert "первую непустую строку" in message
+    assert "некорректный статус" in message
+    assert "повторные записи" in message
+    assert "Раздел 15." not in message
 
 
 def test_section_statuses_all_missing(tmp_path):
@@ -963,7 +963,7 @@ def test_section_statuses_all_missing(tmp_path):
     create_brief_with_section_statuses(tmp_path, section_bodies={number: "" for number in range(1, 15)})
     result = check_primary_document_section_statuses(tmp_path)
     assert_result(result, "PBIQG-STR-007", "FAIL")
-    assert all(f"Section {number}." in result["message"] for number in range(1, 15))
+    assert all(f"Раздел {number}." in result["message"] for number in range(1, 15))
 
 
 def test_section_statuses_missing_brief(tmp_path):
@@ -978,7 +978,7 @@ def test_section_statuses_missing_front_matter(tmp_path):
     write_primary_document(tmp_path, VALID_H1)
     result = check_primary_document_section_statuses(tmp_path)
     assert_result(result, "PBIQG-STR-007", "FAIL")
-    assert "YAML front matter" in result["message"]
+    assert "Заголовок YAML" in result["message"]
 
 
 def test_section_statuses_parser_error(tmp_path, monkeypatch):
@@ -1146,8 +1146,8 @@ def test_section_structure_required_content_empty(tmp_path, status, content):
     create_brief_with_subsections(tmp_path, section_bodies={4: valid_area_body(status, content=content)})
     result = check_primary_document_section_structure(tmp_path)
     assert_result(result, "PBIQG-STR-008", "FAIL")
-    assert "Section 4. Бизнес-цели:" in result["message"]
-    assert "empty required H3 'Содержание'" in result["message"]
+    assert "Раздел 4. Бизнес-цели:" in result["message"]
+    assert "пустой обязательный H3 'Содержание'" in result["message"]
 
 
 @pytest.mark.parametrize("heading", ["Содержание", "Источники"])
@@ -1159,7 +1159,7 @@ def test_section_structure_missing_mandatory_heading(tmp_path, heading, status):
     create_brief_with_subsections(tmp_path, section_bodies={4: body})
     result = check_primary_document_section_structure(tmp_path)
     assert_result(result, "PBIQG-STR-008", "FAIL")
-    assert f"missing required H3 '{heading}'" in result["message"]
+    assert f"отсутствует обязательный H3 '{heading}'" in result["message"]
 
 
 @pytest.mark.parametrize(
@@ -1188,11 +1188,11 @@ def test_section_structure_required_justification(tmp_path, status, justificatio
     create_brief_with_subsections(tmp_path, section_bodies={4: body})
     result = check_primary_document_section_structure(tmp_path)
     assert_result(result, "PBIQG-STR-008", "FAIL")
-    assert "Section 4. Бизнес-цели:" in result["message"]
+    assert "Раздел 4. Бизнес-цели:" in result["message"]
     if change != "misplaced":
         assert justification in result["message"]
     else:
-        assert "out of order" in result["message"]
+        assert "нарушен порядок" in result["message"]
 
 
 @pytest.mark.parametrize(
@@ -1215,15 +1215,15 @@ def test_section_structure_forbidden_justifications(tmp_path, status, forbidden)
     create_brief_with_subsections(tmp_path, section_bodies={4: body})
     result = check_primary_document_section_structure(tmp_path)
     assert_result(result, "PBIQG-STR-008", "FAIL")
-    assert f"H3 '{forbidden}' is forbidden" in result["message"]
+    assert f"H3 '{forbidden}' запрещён" in result["message"]
 
 
 @pytest.mark.parametrize(
     ("extra", "reason"),
     [
-        ("### Содержание\n\nТекст.", "duplicate reserved H3 'Содержание'"),
-        ("### Источники\n\n- Ещё источник", "duplicate reserved H3 'Источники'"),
-        ("### Открытые вопросы\n\n- Ещё вопрос?", "duplicate reserved H3 'Открытые вопросы'"),
+        ("### Содержание\n\nТекст.", "повторяется зарезервированный H3 'Содержание'"),
+        ("### Источники\n\n- Ещё источник", "повторяется зарезервированный H3 'Источники'"),
+        ("### Открытые вопросы\n\n- Ещё вопрос?", "повторяется зарезервированный H3 'Открытые вопросы'"),
     ],
 )
 def test_section_structure_duplicate_reserved(tmp_path, extra, reason):
@@ -1241,32 +1241,32 @@ def test_section_structure_duplicate_reserved(tmp_path, extra, reason):
     [
         (
             "**Статус:** KNOWN\n\n### Источники\n\n- Источник\n\n### Содержание\n\nТекст.",
-            "reserved H3 subsections are out of order",
+            "нарушен порядок зарезервированных H3",
         ),
         (
             "**Статус:** KNOWN\n\n### Дополнительно\n\nТекст.\n\n"
             "### Содержание\n\nТекст.\n\n### Источники\n\n- Источник",
-            "additional H3 must follow",
+            "дополнительный H3 должен идти после",
         ),
         (
             "**Статус:** KNOWN\n\n### Содержание\n\nТекст.\n\n### Дополнительно\n\n"
             "### Источники\n\n- Источник",
-            "additional H3 must follow",
+            "дополнительный H3 должен идти после",
         ),
         (
             "**Статус:** KNOWN\n\n> ### Содержание\n> Текст.\n\n### Источники\n\n- Источник",
-            "missing required H3 'Содержание'",
+            "отсутствует обязательный H3 'Содержание'",
         ),
         (
             "**Статус:** KNOWN\n\n- ### Содержание\n  Текст.\n\n### Источники\n\n- Источник",
-            "missing required H3 'Содержание'",
+            "отсутствует обязательный H3 'Содержание'",
         ),
         (
             "**Статус:** KNOWN\n\n#### Посторонний заголовок\n\n"
             "### Содержание\n\nТекст.\n\n### Источники\n\n- Источник",
-            "H4–H6 must be inside",
+            "H4–H6 допускаются только внутри",
         ),
-        ("**Статус:** KNOWN", "missing required H3 'Содержание'"),
+        ("**Статус:** KNOWN", "отсутствует обязательный H3 'Содержание'"),
     ],
 )
 def test_section_structure_heading_order_and_level(tmp_path, body, reason):
@@ -1310,7 +1310,7 @@ def test_section_structure_invalid_bullet_lists(tmp_path, subsection, invalid_li
     create_brief_with_subsections(tmp_path, section_bodies={4: body})
     result = check_primary_document_section_structure(tmp_path)
     assert_result(result, "PBIQG-STR-008", "FAIL")
-    assert f"H3 '{subsection}' must contain only nonempty bullet-list items" in result["message"]
+    assert f"H3 '{subsection}' должен содержать только непустые пункты маркированного списка" in result["message"]
 
 
 @pytest.mark.parametrize("notes", ["### Заголовок", "#### Заголовок", "##### Заголовок", "###### Заголовок", "> ### Вложенный"])
@@ -1320,7 +1320,7 @@ def test_section_structure_notes_forbid_subsections(tmp_path, notes):
     create_brief_with_subsections(tmp_path, notes=notes)
     result = check_primary_document_section_structure(tmp_path)
     assert_result(result, "PBIQG-STR-008", "FAIL")
-    assert "Section 15." in result["message"]
+    assert "Раздел 15." in result["message"]
 
 
 def test_section_structure_aggregate_violations(tmp_path):
@@ -1338,11 +1338,11 @@ def test_section_structure_aggregate_violations(tmp_path):
     )
     result = check_primary_document_section_structure(tmp_path)
     assert_result(result, "PBIQG-STR-008", "FAIL")
-    sections = [f"Section {number}." for number in (1, 4, 7, 14, 15)]
+    sections = [f"Раздел {number}." for number in (1, 4, 7, 14, 15)]
     assert all(section in result["message"] for section in sections)
     positions = [result["message"].index(section) for section in sections]
     assert positions == sorted(positions)
-    assert "Section 2." not in result["message"]
+    assert "Раздел 2." not in result["message"]
 
 
 def test_section_structure_preamble_not_content(tmp_path):
@@ -1354,7 +1354,7 @@ def test_section_structure_preamble_not_content(tmp_path):
     create_brief_with_subsections(tmp_path, section_bodies={4: body})
     result = check_primary_document_section_structure(tmp_path)
     assert_result(result, "PBIQG-STR-008", "FAIL")
-    assert "empty required H3 'Содержание'" in result["message"]
+    assert "пустой обязательный H3 'Содержание'" in result["message"]
 
 
 def test_section_structure_missing_brief(tmp_path):
@@ -1369,7 +1369,7 @@ def test_section_structure_missing_front_matter(tmp_path):
     write_primary_document(tmp_path, VALID_H1)
     result = check_primary_document_section_structure(tmp_path)
     assert_result(result, "PBIQG-STR-008", "FAIL")
-    assert "YAML front matter" in result["message"]
+    assert "Заголовок YAML" in result["message"]
 
 
 def test_section_structure_parser_error(tmp_path, monkeypatch):
@@ -1397,7 +1397,7 @@ def test_section_structure_invalid_initial_status(tmp_path):
     create_brief_with_subsections(tmp_path, section_bodies={4: valid_area_body("INVALID")})
     result = check_primary_document_section_structure(tmp_path)
     assert_result(result, "PBIQG-STR-008", "FAIL")
-    assert "Section 4." in result["message"]
+    assert "Раздел 4." in result["message"]
     assert "STR-007" in result["message"]
 
 

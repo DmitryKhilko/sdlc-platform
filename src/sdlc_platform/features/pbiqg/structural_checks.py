@@ -67,7 +67,7 @@ def _read_primary_document(project_root: Path) -> str:
 
     data = (project_root / PRIMARY_DOCUMENT_PATH).read_bytes()
     if data.startswith(BOM_UTF8):
-        raise ValueError("Primary business brief contains a UTF-8 BOM.")
+        raise ValueError("Основной бизнес-бриф содержит метку BOM в UTF-8.")
     return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
 
@@ -80,11 +80,11 @@ def _read_brief_parts(project_root: Path) -> tuple[str, str]:
 
     lines = _read_primary_document(project_root).split("\n")
     if lines[0] != "---":
-        raise ValueError("YAML front matter must start with '---' on the first line.")
+        raise ValueError("Заголовок YAML должен начинаться с '---' в первой строке.")
     try:
         closing_index = lines.index("---", 1)
     except ValueError:
-        raise ValueError("YAML front matter has no closing '---' delimiter.") from None
+        raise ValueError("Заголовок YAML не содержит закрывающий разделитель '---'.") from None
     return "\n".join(lines[1:closing_index]), "\n".join(lines[closing_index + 1:])
 
 
@@ -101,7 +101,7 @@ class _UniqueKeySafeLoader(yaml.SafeLoader):
         for key_node, value_node in node.value:
             key = self.construct_object(key_node, deep=deep)
             if key in mapping:
-                raise ValueError(f"Duplicate YAML key: {key!r}")
+                raise ValueError(f"Повторяющийся ключ YAML: {key!r}")
             mapping[key] = self.construct_object(value_node, deep=deep)
         return mapping
 
@@ -111,7 +111,7 @@ def _load_front_matter(yaml_text: str) -> dict:
 
     metadata = yaml.load(yaml_text, Loader=_UniqueKeySafeLoader)
     if not isinstance(metadata, dict):
-        raise ValueError("YAML front matter must be a mapping.")
+        raise ValueError("Заголовок YAML должен быть отображением.")
     return metadata
 
 
@@ -122,29 +122,29 @@ def _validate_metadata(metadata: dict) -> None:
     unknown = metadata.keys() - REQUIRED_METADATA_FIELDS
     if missing or unknown:
         raise ValueError(
-            f"Invalid YAML fields. Missing: {sorted(missing)}. "
-            f"Unknown: {sorted(map(repr, unknown))}."
+            f"Некорректные поля YAML. Отсутствуют: {sorted(missing)}. "
+            f"Неизвестные поля: {sorted(map(repr, unknown))}."
         )
 
     for field, value in metadata.items():
         if not isinstance(value, str):
-            raise ValueError(f"YAML field '{field}' must be a string.")
+            raise ValueError(f"Поле YAML '{field}' должно быть строкой.")
 
     try:
         identifier = UUID(metadata["id"])
     except ValueError:
-        raise ValueError("YAML field 'id' must be a canonical lowercase UUIDv7.") from None
+        raise ValueError("Поле YAML 'id' должно содержать канонический UUIDv7 в нижнем регистре.") from None
     if identifier.version != 7 or str(identifier) != metadata["id"]:
-        raise ValueError("YAML field 'id' must be a canonical lowercase UUIDv7.")
+        raise ValueError("Поле YAML 'id' должно содержать канонический UUIDv7 в нижнем регистре.")
 
     if metadata["title"] != PRIMARY_DOCUMENT_TITLE:
-        raise ValueError(f"YAML field 'title' must be '{PRIMARY_DOCUMENT_TITLE}'.")
+        raise ValueError(f"Поле YAML 'title' должно иметь значение '{PRIMARY_DOCUMENT_TITLE}'.")
     if metadata["type"] != "product-brief":
-        raise ValueError("YAML field 'type' must be 'product-brief'.")
+        raise ValueError("Поле YAML 'type' должно иметь значение 'product-brief'.")
     if metadata["status"] not in {"draft", "active"}:
-        raise ValueError("YAML field 'status' must be 'draft' or 'active'.")
+        raise ValueError("Поле YAML 'status' должно иметь значение 'draft' или 'active'.")
     if not metadata["summary"].strip():
-        raise ValueError("YAML field 'summary' must not be empty or whitespace-only.")
+        raise ValueError("Поле YAML 'summary' не должно быть пустым или состоять из пробелов.")
 
 
 # ---------------------------------------------------------------------------
@@ -163,14 +163,14 @@ def check_primary_document(project_root: Path) -> dict:
         return {
             "check_id": STR_001,
             "status": "FAIL",
-            "message": "Primary business brief does not exist.",
+            "message": "Основной бизнес-бриф отсутствует.",
             "path": PRIMARY_DOCUMENT_PATH.as_posix(),
         }
 
     return {
         "check_id": STR_001,
         "status": "PASS",
-        "message": "Primary business brief exists.",
+        "message": "Основной бизнес-бриф найден.",
         "path": PRIMARY_DOCUMENT_PATH.as_posix(),
     }
 
@@ -191,21 +191,21 @@ def check_primary_document_readable(project_root: Path) -> dict:
         return {
             "check_id": STR_002,
             "status": "FAIL",
-            "message": "Primary business brief is not valid UTF-8.",
+            "message": "Нарушена кодировка UTF-8 основного бизнес-брифа.",
             "path": PRIMARY_DOCUMENT_PATH.as_posix(),
         }
     except (OSError, ValueError) as error:
         return {
             "check_id": STR_002,
             "status": "FAIL",
-            "message": f"Primary business brief cannot be read: {error}",
+            "message": f"Не удалось прочитать основной бизнес-бриф: {error}",
             "path": PRIMARY_DOCUMENT_PATH.as_posix(),
         }
 
     return {
         "check_id": STR_002,
         "status": "PASS",
-        "message": "Primary business brief is readable as UTF-8 without BOM.",
+        "message": "Основной бизнес-бриф прочитан в UTF-8 без BOM.",
         "path": PRIMARY_DOCUMENT_PATH.as_posix(),
     }
 
@@ -232,7 +232,7 @@ def check_supplementary_materials(project_root: Path) -> dict:
         return {
             "check_id": STR_003,
             "status": "FAIL",
-            "message": f"Cannot read or parse primary business brief Markdown: {error}",
+            "message": f"Не удалось прочитать бриф или разобрать Markdown: {error}",
             "unavailable": [],
         }
 
@@ -298,9 +298,9 @@ def check_supplementary_materials(project_root: Path) -> dict:
         "check_id": STR_003,
         "status": "FAIL" if unavailable else "PASS",
         "message": (
-            "Some supplementary materials are unavailable."
+            "Часть дополнительных материалов недоступна."
             if unavailable
-            else "All supplementary materials are available."
+            else "Все дополнительные материалы доступны."
         ),
         "unavailable": unavailable,
     }
@@ -325,14 +325,14 @@ def check_primary_document_markdown_parse(project_root: Path) -> dict:
         return {
             "check_id": STR_004,
             "status": "FAIL",
-            "message": f"Primary business brief cannot be parsed as YAML and Markdown: {error}",
+            "message": f"Не удалось разобрать YAML и Markdown бизнес-брифа: {error}",
             "path": PRIMARY_DOCUMENT_PATH.as_posix(),
         }
 
     return {
         "check_id": STR_004,
         "status": "PASS",
-        "message": "Primary business brief has valid YAML front matter and parseable Markdown.",
+        "message": "Заголовок YAML корректен, Markdown успешно разобран.",
         "path": PRIMARY_DOCUMENT_PATH.as_posix(),
     }
 
@@ -361,7 +361,7 @@ def check_primary_document_title(project_root: Path) -> dict:
         first_line = next((line for line in markdown_text.split("\n") if line.strip()), "")
         tokens = MarkdownIt().parse(markdown_text)
     except Exception as error:
-        return {**result, "message": f"Primary business brief title cannot be checked: {error}"}
+        return {**result, "message": f"Не удалось проверить заголовок брифа: {error}"}
 
     # Сравниваем исходную строку и токены: иное оформление и вложенные H1
     # не заменяют единственный обязательный заголовок верхнего уровня.
@@ -375,15 +375,15 @@ def check_primary_document_title(project_root: Path) -> dict:
         return {
             **result,
             "message": (
-                f"Expected first nonempty Markdown line: '{expected_line}' "
-                f"and exactly one top-level H1. Found first line: {first_line!r}; H1: {titles}."
+                f"Ожидалась первая непустая строка Markdown: '{expected_line}' "
+                f"и ровно один H1 верхнего уровня. Первая строка: {first_line!r}; H1: {titles}."
             ),
         }
     if metadata.get("title") != PRIMARY_DOCUMENT_TITLE:
         return {
             **result,
             "message": (
-                f"H1 '{PRIMARY_DOCUMENT_TITLE}' does not match YAML field 'title': "
+                f"H1 '{PRIMARY_DOCUMENT_TITLE}' не совпадает с полем YAML 'title': "
                 f"{metadata.get('title')!r}."
             ),
         }
@@ -391,7 +391,7 @@ def check_primary_document_title(project_root: Path) -> dict:
     return {
         **result,
         "status": "PASS",
-        "message": "Primary business brief has the required H1 matching YAML title.",
+        "message": "Обязательный H1 совпадает с полем title в YAML.",
     }
 
 
@@ -416,7 +416,7 @@ def check_primary_document_sections(project_root: Path) -> dict:
         _, markdown_text = _read_brief_parts(project_root)
         tokens = MarkdownIt().parse(markdown_text)
     except Exception as error:
-        return {**result, "message": f"Primary business brief sections cannot be checked: {error}"}
+        return {**result, "message": f"Не удалось проверить разделы брифа: {error}"}
 
     sections = []
     for index, token in enumerate(tokens):
@@ -426,7 +426,7 @@ def check_primary_document_sections(project_root: Path) -> dict:
         title = tokens[index + 1].content
         # H2 в цитатах и других вложенных Markdown-конструкциях недопустимы.
         if token.level != 0:
-            return {**result, "message": f"Nested H2 is not allowed: {title}"}
+            return {**result, "message": f"Вложенный H2 недопустим: {title}"}
         sections.append(title)
 
     # Сравнение всей последовательности сохраняет порядок и выявляет повторы.
@@ -434,12 +434,12 @@ def check_primary_document_sections(project_root: Path) -> dict:
         return {
             **result,
             "message": (
-                f"Expected H2 sections: {list(REQUIRED_SECTIONS)}. "
-                f"Optional final H2: {OPTIONAL_SECTION}. Found: {sections}"
+                f"Ожидаемые разделы H2: {list(REQUIRED_SECTIONS)}. "
+                f"Необязательный последний H2: {OPTIONAL_SECTION}. Найдено: {sections}"
             ),
         }
 
-    return {**result, "status": "PASS", "message": "Primary business brief has the required H2 sections."}
+    return {**result, "status": "PASS", "message": "Обязательные разделы H2 присутствуют в верном порядке."}
 
 
 # ---------------------------------------------------------------------------
@@ -481,7 +481,7 @@ def check_primary_document_section_statuses(project_root: Path) -> dict:
         if names not in (REQUIRED_SECTIONS, REQUIRED_SECTIONS + (OPTIONAL_SECTION,)):
             return {
                 **result,
-                "message": "Cannot identify all mandatory H2 sections; STR-006 must pass.",
+                "message": "Не удалось определить обязательные разделы H2. Требуется PASS для STR-006.",
             }
 
         # Записями статуса считаются строки абзацев с зарезервированной
@@ -514,9 +514,9 @@ def check_primary_document_section_statuses(project_root: Path) -> dict:
             ]
             reasons = []
             if not candidates:
-                reasons.append("missing status or invalid status format")
+                reasons.append("нет статуса или неверен формат статуса")
             if len(candidates) > 1:
-                reasons.append("duplicate status records")
+                reasons.append("повторные записи статуса")
 
             if first_nonempty is not None and candidates:
                 first_line = lines[first_nonempty]
@@ -525,18 +525,18 @@ def check_primary_document_section_statuses(project_root: Path) -> dict:
                     for start, level, _ in section_paragraphs
                 )
                 if not top_level or not first_line.lstrip().startswith(SECTION_STATUS_LABEL):
-                    reasons.append("status must be the first nonempty line at Markdown top level")
+                    reasons.append("статус должен занимать первую непустую строку верхнего уровня Markdown")
                 elif first_line not in valid_lines:
                     reasons.append(
-                        f"invalid status value or format: {first_line!r}; "
-                        f"expected '{SECTION_STATUS_LABEL} VALUE', where VALUE is one of: {expected_values}"
+                        f"некорректный статус или формат: {first_line!r}; "
+                        f"ожидается '{SECTION_STATUS_LABEL} ЗНАЧЕНИЕ', допустимые значения: {expected_values}"
                     )
 
             if reasons:
-                violations.append(f"Section {title}: {'; '.join(reasons)}.")
+                violations.append(f"Раздел {title}: {'; '.join(reasons)}.")
 
     except Exception as error:
-        return {**result, "message": f"Primary business brief section statuses cannot be checked: {error}"}
+        return {**result, "message": f"Не удалось проверить статусы разделов брифа: {error}"}
 
     if violations:
         return {**result, "message": " ".join(violations)}
@@ -544,7 +544,7 @@ def check_primary_document_section_statuses(project_root: Path) -> dict:
     return {
         **result,
         "status": "PASS",
-        "message": "All 14 mandatory sections have one valid status at the beginning.",
+        "message": "В начале каждого из 14 обязательных разделов указан один корректный статус.",
     }
 
 
@@ -655,32 +655,32 @@ def _check_area_subsections(tokens: list[Token], status: str) -> list[str]:
         required.append(justification)
 
     if not titles or titles[0] != CONTENT_SUBSECTION:
-        reasons.append(f"first H3 must be '{CONTENT_SUBSECTION}'")
+        reasons.append(f"первым H3 должен быть '{CONTENT_SUBSECTION}'")
     for title in required:
         if title not in titles:
-            reasons.append(f"missing required H3 '{title}'")
+            reasons.append(f"отсутствует обязательный H3 '{title}'")
     for title in RESERVED_SUBSECTIONS:
         if titles.count(title) > 1:
-            reasons.append(f"duplicate reserved H3 '{title}'")
+            reasons.append(f"повторяется зарезервированный H3 '{title}'")
         if title in JUSTIFICATION_BY_STATUS.values() and title != justification and title in titles:
-            reasons.append(f"H3 '{title}' is forbidden for status {status}")
+            reasons.append(f"H3 '{title}' запрещён для статуса {status}")
 
     # Сравниваем порядок зарезервированных H3 независимо от наличия
     # необязательных подразделов; дополнительные H3 могут быть только в конце.
     reserved = [title for title in titles if title in RESERVED_SUBSECTIONS]
     if reserved != sorted(reserved, key=RESERVED_SUBSECTIONS.index):
-        reasons.append("reserved H3 subsections are out of order")
+        reasons.append("нарушен порядок зарезервированных H3")
     additional_seen = False
     for title in titles:
         if title not in RESERVED_SUBSECTIONS:
             additional_seen = True
         elif additional_seen:
-            reasons.append("additional H3 must follow all required and conditional H3")
+            reasons.append("дополнительный H3 должен идти после всех обязательных и условных H3")
             break
 
     before_first = tokens[:headings[0][0]] if headings else tokens
     if any(token.type == "heading_open" and token.tag in {"h4", "h5", "h6"} for token in before_first):
-        reasons.append("H4–H6 must be inside a free-content H3 subsection")
+        reasons.append("H4–H6 допускаются только внутри подраздела H3 со свободным содержанием")
 
     for index, (start, title) in enumerate(headings):
         end = headings[index + 1][0] if index + 1 < len(headings) else len(tokens)
@@ -688,12 +688,12 @@ def _check_area_subsections(tokens: list[Token], status: str) -> list[str]:
 
         if title in (SOURCES_SUBSECTION, QUESTIONS_SUBSECTION):
             if not _is_nonempty_bullet_list(subsection):
-                reasons.append(f"H3 '{title}' must contain only nonempty bullet-list items")
+                reasons.append(f"H3 '{title}' должен содержать только непустые пункты маркированного списка")
         elif (
             title in JUSTIFICATION_BY_STATUS.values()
             or (title == CONTENT_SUBSECTION and status in {"KNOWN", "PARTIALLY_KNOWN"})
         ) and not _has_nonempty_paragraph(subsection):
-            reasons.append(f"empty required H3 '{title}'")
+            reasons.append(f"пустой обязательный H3 '{title}'")
 
     return reasons
 
@@ -722,7 +722,7 @@ def check_primary_document_section_structure(project_root: Path) -> dict:
         ]
         names = tuple(title for _, title, _, _ in headings)
         if names not in (REQUIRED_SECTIONS, REQUIRED_SECTIONS + (OPTIONAL_SECTION,)):
-            return {**result, "message": "Cannot identify all mandatory H2 sections; STR-006 must pass."}
+            return {**result, "message": "Не удалось определить обязательные разделы H2. Требуется PASS для STR-006."}
 
         valid_status_lines = {
             f"{SECTION_STATUS_LABEL} {status}": status for status in ALLOWED_SECTION_STATUSES
@@ -737,7 +737,7 @@ def check_primary_document_section_structure(project_root: Path) -> dict:
                     token.type == "heading_open" and token.tag in {"h3", "h4", "h5", "h6"}
                     for token in section
                 ):
-                    violations.append(f"Section {title}: H3–H6 subsections are not allowed.")
+                    violations.append(f"Раздел {title}: подразделы H3–H6 запрещены.")
                 continue
 
             # STR-007 уже проверяет формат и уникальность статуса. Здесь
@@ -746,15 +746,15 @@ def check_primary_document_section_structure(project_root: Path) -> dict:
             first_line = next((line for line in lines[heading_end:line_end] if line.strip()), "")
             status = valid_status_lines.get(first_line)
             if status is None:
-                violations.append(f"Section {title}: cannot determine valid initial status; STR-007 must pass.")
+                violations.append(f"Раздел {title}: не удалось определить начальный статус. Требуется PASS для STR-007.")
                 continue
 
             reasons = _check_area_subsections(section, status)
             if reasons:
-                violations.append(f"Section {title}: {'; '.join(reasons)}.")
+                violations.append(f"Раздел {title}: {'; '.join(reasons)}.")
 
     except Exception as error:
-        return {**result, "message": f"Primary business brief section structure cannot be checked: {error}"}
+        return {**result, "message": f"Не удалось проверить структуру разделов брифа: {error}"}
 
     if violations:
         return {**result, "message": " ".join(violations)}
@@ -762,5 +762,5 @@ def check_primary_document_section_structure(project_root: Path) -> dict:
     return {
         **result,
         "status": "PASS",
-        "message": "All mandatory sections have valid subdivision structure; optional notes have no subsections.",
+        "message": "Структура обязательных разделов корректна, в свободных заметках нет подразделов.",
     }
