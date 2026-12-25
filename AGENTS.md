@@ -148,8 +148,9 @@ Controlled autonomy и Continuous improvement.
 - В репозитории продукта основной бриф находится в `docs/requirements/business-context/business-brief.md`.
   Учитывай только те дополнительные материалы, на которые ссылается бриф; внешние ссылки не загружай,
   повторные материалы передавай LLM один раз. Анализатор не изменяет исходный бриф.
-- Отчёты PBIQG хранятся под контролем Git в `artifacts/product-brief-input-gate/`
+- Отчёт PBIQG хранится под контролем Git в `artifacts/product-brief-input-gate/report-product-brief.json`
   репозитория продукта. Не добавляй этот каталог в `.gitignore`.
+  Контракт отчёта приведён в [спецификации](docs/requirements/features/f-sdlc-pbiqg/report-specification.md).
 - Сохраняй Markdown в UTF-8 без BOM с завершающим переводом строки.
 - Markdown-документы репозитория самой платформы начинаются с YAML front matter: `id`, `title`,
   `type`, `status` и `summary`. Поле `tags` не используется.
