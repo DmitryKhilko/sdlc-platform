@@ -4,7 +4,7 @@ title: "JSON-отчёт Product Brief Input Quality Gate"
 type: specification
 status: active
 summary: >-
-  Контракт версии 1.0 для F-SDLC-PBIQG. Описывает поля, незавершённую проверку, агрегацию,
+  Контракт версии 2.0 для F-SDLC-PBIQG. Описывает поля, незавершённую проверку, агрегацию,
   безопасную замену отчёта и ошибки сохранения.
 ---
 
@@ -17,28 +17,35 @@ summary: >-
 формирует отчёт и возвращает словарь только после успешного сохранения. Отсутствие брифа в существующем
 репозитории даёт структурный FAIL и сохраняется в отчёте. Входные файлы остаются без изменений.
 
-## Схема 1.0
+## Версии
+
+Исторический отчёт 1.0 содержал восемь проверок. Из-за изменения смысла идентификаторов и состава
+проверок он несовместим с текущей версией 2.0. Старые файлы не мигрируют и не редактируют вручную.
+Следующий штатный запуск заменяет файл по тому же пути. Историю сохраняет владелец продукта в Git.
+Для будущего полного Gate предусмотрена [схема 3.0](quality-gate/SEM-001-product-brief-semantic-quality.md).
+Она пока не реализована.
+
+## Схема 2.0
 
 В корневом объекте обязательны ровно семь полей. В Python значению JSON `null` соответствует `None`.
 
 | Поле | Тип JSON | Содержание |
 |---|---|---|
-| `schema_version` | string | `"1.0"` |
+| `schema_version` | string | `"2.0"` |
 | `feature_id` | string | `F-SDLC-PBIQG` |
 | `created_at` | string | Время формирования в UTC по ISO 8601 с суффиксом Z, например `2026-12-25T10:15:30Z` |
-| `brief_path` | string | `docs/requirements/business-context/business-brief.md` |
+| `brief_path` | string | `docs/requirements/business-context/product-brief.md` |
 | `status` | string или null | Итог Gate по правилам ниже |
 | `structural` | object | Неизменённый [результат исполнителя, раздел 3.1](product-brief-input-quality-gate.md) |
 | `semantic` | object | Только `status` (строка или null) и `message` (строка) |
 
-Объект `structural` содержит `status` (PASS при восьми PASS, иначе FAIL) и массив `checks` из восьми записей
-по возрастанию `check_id` от PBIQG-STR-001 до PBIQG-STR-008. Каждая запись включает три строки
+Объект `structural` содержит `status` (PASS при семи PASS, иначе FAIL) и массив `checks` из семи записей
+по возрастанию `check_id` от PBIQG-STR-001 до PBIQG-STR-007. Каждая запись включает три строки
 `check_id`, `status`, `message` и одно дополнительное поле по [паспортам](quality-gate/) и правилам исполнителя.
 
 | Результат | Дополнительное поле |
 |---|---|
-| PASS или FAIL у STR-003 | `unavailable` — массив строк недоступных ссылок, при техническом сбое пустой |
-| PASS или FAIL у остальных | `path` — строка с тем же путём, что и `brief_path` |
+| PASS или FAIL | `path` — строка с тем же путём, что и `brief_path` |
 | SKIPPED у любой зависимой проверки | `blocked_by` — полный идентификатор непосредственной блокирующей проверки |
 
 Диагностика на русском языке. Исходный текст ошибки библиотеки допустим после русского пояснения.
@@ -87,10 +94,10 @@ summary: >-
 
 ```json
 {
-  "schema_version": "1.0",
+  "schema_version": "2.0",
   "feature_id": "F-SDLC-PBIQG",
-  "created_at": "2026-12-25T02:25:49.490865Z",
-  "brief_path": "docs/requirements/business-context/business-brief.md",
+  "created_at": "2026-12-25T13:26:43.377147Z",
+  "brief_path": "docs/requirements/business-context/product-brief.md",
   "status": "FAIL",
   "structural": {
     "status": "FAIL",
@@ -98,8 +105,8 @@ summary: >-
       {
         "check_id": "PBIQG-STR-001",
         "status": "FAIL",
-        "message": "Основной бизнес-бриф отсутствует.",
-        "path": "docs/requirements/business-context/business-brief.md"
+        "message": "Не удалось подтвердить наличие брифа: Файл брифа не найден",
+        "path": "docs/requirements/business-context/product-brief.md"
       },
       {
         "check_id": "PBIQG-STR-002",
@@ -110,38 +117,32 @@ summary: >-
       {
         "check_id": "PBIQG-STR-003",
         "status": "SKIPPED",
-        "message": "Проверка пропущена, поскольку PBIQG-STR-004 не пройдена.",
-        "blocked_by": "PBIQG-STR-004"
-      },
-      {
-        "check_id": "PBIQG-STR-004",
-        "status": "SKIPPED",
         "message": "Проверка пропущена, поскольку PBIQG-STR-002 не пройдена.",
         "blocked_by": "PBIQG-STR-002"
       },
       {
+        "check_id": "PBIQG-STR-004",
+        "status": "SKIPPED",
+        "message": "Проверка пропущена, поскольку PBIQG-STR-003 не пройдена.",
+        "blocked_by": "PBIQG-STR-003"
+      },
+      {
         "check_id": "PBIQG-STR-005",
         "status": "SKIPPED",
-        "message": "Проверка пропущена, поскольку PBIQG-STR-004 не пройдена.",
-        "blocked_by": "PBIQG-STR-004"
+        "message": "Проверка пропущена, поскольку PBIQG-STR-003 не пройдена.",
+        "blocked_by": "PBIQG-STR-003"
       },
       {
         "check_id": "PBIQG-STR-006",
         "status": "SKIPPED",
-        "message": "Проверка пропущена, поскольку PBIQG-STR-004 не пройдена.",
-        "blocked_by": "PBIQG-STR-004"
+        "message": "Проверка пропущена, поскольку PBIQG-STR-005 не пройдена.",
+        "blocked_by": "PBIQG-STR-005"
       },
       {
         "check_id": "PBIQG-STR-007",
         "status": "SKIPPED",
         "message": "Проверка пропущена, поскольку PBIQG-STR-006 не пройдена.",
         "blocked_by": "PBIQG-STR-006"
-      },
-      {
-        "check_id": "PBIQG-STR-008",
-        "status": "SKIPPED",
-        "message": "Проверка пропущена, поскольку PBIQG-STR-007 не пройдена.",
-        "blocked_by": "PBIQG-STR-007"
       }
     ]
   },

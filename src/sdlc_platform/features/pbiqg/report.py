@@ -55,7 +55,7 @@ def run_structural_report(project_root: Path) -> dict:
     structural = run_structural_checks(project_root)
     failed = structural["status"] == "FAIL"
     report = {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "feature_id": "F-SDLC-PBIQG",
         "created_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "brief_path": PRIMARY_DOCUMENT_PATH.as_posix(),

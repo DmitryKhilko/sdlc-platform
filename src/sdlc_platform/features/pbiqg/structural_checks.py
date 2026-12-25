@@ -7,7 +7,6 @@
 
 from codecs import BOM_UTF8
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
 import yaml
@@ -22,7 +21,6 @@ STR_004 = "PBIQG-STR-004"
 STR_005 = "PBIQG-STR-005"
 STR_006 = "PBIQG-STR-006"
 STR_007 = "PBIQG-STR-007"
-STR_008 = "PBIQG-STR-008"
 
 
 PRIMARY_DOCUMENT_TITLE = "Бизнес-бриф продукта"
@@ -48,11 +46,8 @@ OPTIONAL_SECTION = "15. Свободные заметки сотрудника"
 
 
 # Относительный путь к основному бизнес-брифу внутри проекта.
-PRIMARY_DOCUMENT_PATH = Path("docs/requirements/business-context/business-brief.md")
+PRIMARY_DOCUMENT_PATH = Path("docs/requirements/business-context/product-brief.md")
 
-
-# Допустимые форматы дополнительных материалов в MVP.
-SUPPORTED_MATERIAL_FORMATS = {".md", ".png"}
 
 # Обязательные ключи YAML front matter продуктового брифа.
 REQUIRED_METADATA_FIELDS = {"id", "title", "type", "status", "summary"}
@@ -62,15 +57,26 @@ REQUIRED_METADATA_FIELDS = {"id", "title", "type", "status", "summary"}
 # Общий механизм чтения и разбора бизнес-брифа
 # ---------------------------------------------------------------------------
 
+def _primary_path(project_root: Path) -> Path:
+    """Проверяет границы и тип файла до чтения, разрешая внутренние символические ссылки."""
+    root = project_root.resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("Корень продукта не является каталогом")
+    try:
+        path = (root / PRIMARY_DOCUMENT_PATH).resolve(strict=True)
+    except FileNotFoundError:
+        raise ValueError("Файл брифа не найден") from None
+    if not path.is_relative_to(root):
+        raise ValueError("Путь брифа выходит за пределы репозитория")
+    if not path.is_file():
+        raise ValueError("Бриф не является обычным файлом")
+    return path
+
+
 def _read_primary_document(project_root: Path) -> str:
     """Читает бриф строго в UTF-8 без BOM и приводит переводы строк к LF."""
-
-    return _decode_markdown((project_root / PRIMARY_DOCUMENT_PATH).read_bytes(), primary=True)
-
-
-def _decode_markdown(data: bytes, *, primary: bool = False) -> str:
-    """Нормализует только переводы строк. Запрет BOM относится к основному брифу."""
-    if primary and data.startswith(BOM_UTF8):
+    data = _primary_path(project_root).read_bytes()
+    if data.startswith(BOM_UTF8):
         raise ValueError("Основной бизнес-бриф содержит метку BOM в UTF-8.")
     return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
@@ -84,7 +90,7 @@ def _split_brief(text: str) -> tuple[str, str]:
     """Возвращает исходные YAML и Markdown без разделителей front matter.
 
     Проверяет только физические границы блока; валидность полей проверяет
-    STR-004. Строки Markdown сохраняются без удаления пробелов.
+    STR-003. Строки Markdown сохраняются без удаления пробелов.
     """
 
     lines = text.split("\n")
@@ -95,49 +101,6 @@ def _split_brief(text: str) -> tuple[str, str]:
     except ValueError:
         raise ValueError("Заголовок YAML не содержит закрывающий разделитель '---'.") from None
     return "\n".join(lines[1:closing_index]), "\n".join(lines[closing_index + 1:])
-
-
-def _material_links(markdown: str) -> list[str]:
-    """Извлекает уникальные адреса в порядке появления в Markdown брифа."""
-    tokens = MarkdownIt().parse(markdown)
-    # Из inline-токенов парсера извлекаются адреса ссылок и изображений.
-    material_links = []
-
-    for token in tokens:
-        if token.type != "inline":
-            continue
-
-        for child in token.children or []:
-            if child.type == "link_open":
-                material_links.append(child.attrs.get("href", ""))
-
-            elif child.type == "image":
-                material_links.append(child.attrs.get("src", ""))
-
-    # Убираем пустые и повторяющиеся ссылки, сохраняя исходный порядок.
-    return list(dict.fromkeys(link for link in material_links if link))
-
-
-def _resolve_source(project_root: Path, path: Path) -> Path:
-    """Проверяет границу проекта после раскрытия ссылок и до чтения файла."""
-    resolved = (project_root / path).resolve()
-    if not resolved.is_relative_to(project_root.resolve()):
-        raise ValueError("Источник находится за пределами репозитория")
-    if not resolved.is_file():
-        raise ValueError("Источник отсутствует или не является обычным файлом")
-    return resolved
-
-
-def _local_material(project_root: Path, link: str) -> tuple[Path, str] | None:
-    """Для файловой ссылки возвращает разрешённый путь и расширение исходной ссылки."""
-    parsed = urlsplit(link)
-    if parsed.scheme or parsed.netloc or not parsed.path:
-        return None
-    path = Path(unquote(parsed.path))
-    suffix = path.suffix.lower()
-    if suffix not in SUPPORTED_MATERIAL_FORMATS:
-        raise ValueError("Неподдерживаемый формат материала")
-    return _resolve_source(project_root, path), suffix
 
 
 class _UniqueKeySafeLoader(yaml.SafeLoader):
@@ -209,13 +172,13 @@ def check_primary_document(project_root: Path) -> dict:
     PASS означает, что по этому пути находится обычный файл.
     """
 
-    brief_path = project_root / PRIMARY_DOCUMENT_PATH
-
-    if not brief_path.is_file():
+    try:
+        _primary_path(project_root)
+    except (OSError, ValueError, RuntimeError) as error:
         return {
             "check_id": STR_001,
             "status": "FAIL",
-            "message": "Основной бизнес-бриф отсутствует.",
+            "message": f"Не удалось подтвердить наличие брифа: {error}",
             "path": PRIMARY_DOCUMENT_PATH.as_posix(),
         }
 
@@ -246,7 +209,7 @@ def check_primary_document_readable(project_root: Path) -> dict:
             "message": "Нарушена кодировка UTF-8 основного бизнес-брифа.",
             "path": PRIMARY_DOCUMENT_PATH.as_posix(),
         }
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, RuntimeError) as error:
         return {
             "check_id": STR_002,
             "status": "FAIL",
@@ -263,55 +226,7 @@ def check_primary_document_readable(project_root: Path) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# PBIQG-STR-003 — Проверка доступности дополнительных материалов
-# ---------------------------------------------------------------------------
-
-def check_supplementary_materials(project_root: Path) -> dict:
-    """Проверяет доступность локальных материалов, указанных в брифе.
-
-    Учитывает обычные ссылки и изображения только в Markdown-части;
-    ссылки в YAML front matter и внешние URL игнорируются.
-    Для локальных материалов проверяет формат, границы репозитория,
-    наличие и возможность чтения файла. Результат содержит
-    список недоступных или неподдерживаемых ссылок.
-    """
-
-    # STR-004 проверяет корректность YAML; здесь интересует только Markdown.
-    try:
-        _, markdown_text = _read_brief_parts(project_root)
-        material_links = _material_links(markdown_text)
-    except Exception as error:
-        return {
-            "check_id": STR_003,
-            "status": "FAIL",
-            "message": f"Не удалось прочитать бриф или разобрать Markdown: {error}",
-            "unavailable": [],
-        }
-
-    unavailable = []
-    for link in material_links:
-        try:
-            material = _local_material(project_root, link)
-            if material is not None:
-                path, _ = material
-                path.read_bytes()
-        except (OSError, ValueError, RuntimeError):
-            unavailable.append(link)
-
-    return {
-        "check_id": STR_003,
-        "status": "FAIL" if unavailable else "PASS",
-        "message": (
-            "Часть дополнительных материалов недоступна."
-            if unavailable
-            else "Все дополнительные материалы доступны."
-        ),
-        "unavailable": unavailable,
-    }
-
-
-# ---------------------------------------------------------------------------
-# PBIQG-STR-004 — Корректность разбора YAML front matter и Markdown
+# PBIQG-STR-003 — Корректность разбора YAML front matter и Markdown
 # ---------------------------------------------------------------------------
 
 def check_primary_document_markdown_parse(project_root: Path) -> dict:
@@ -327,14 +242,14 @@ def check_primary_document_markdown_parse(project_root: Path) -> dict:
         MarkdownIt().parse(markdown_text)
     except Exception as error:
         return {
-            "check_id": STR_004,
+            "check_id": STR_003,
             "status": "FAIL",
             "message": f"Не удалось разобрать YAML и Markdown бизнес-брифа: {error}",
             "path": PRIMARY_DOCUMENT_PATH.as_posix(),
         }
 
     return {
-        "check_id": STR_004,
+        "check_id": STR_003,
         "status": "PASS",
         "message": "Заголовок YAML корректен, Markdown успешно разобран.",
         "path": PRIMARY_DOCUMENT_PATH.as_posix(),
@@ -342,18 +257,18 @@ def check_primary_document_markdown_parse(project_root: Path) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# PBIQG-STR-005 — Проверка обязательного заголовка H1
+# PBIQG-STR-004 — Проверка обязательного заголовка H1
 # ---------------------------------------------------------------------------
 
 def check_primary_document_title(project_root: Path) -> dict:
     """Проверяет точный первый непустой H1 Markdown и соответствие title.
 
     Учитывает все распознанные H1, включая вложенные, но не текст YAML.
-    Остальные поля метаданных относятся к STR-004.
+    Остальные поля метаданных относятся к STR-003.
     """
 
     result = {
-        "check_id": STR_005,
+        "check_id": STR_004,
         "path": PRIMARY_DOCUMENT_PATH.as_posix(),
         "status": "FAIL",
     }
@@ -400,7 +315,7 @@ def check_primary_document_title(project_root: Path) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# PBIQG-STR-006 — Проверка состава и порядка разделов H2
+# PBIQG-STR-005 — Проверка состава и порядка разделов H2
 # ---------------------------------------------------------------------------
 
 def check_primary_document_sections(project_root: Path) -> dict:
@@ -411,7 +326,7 @@ def check_primary_document_sections(project_root: Path) -> dict:
     """
 
     result = {
-        "check_id": STR_006,
+        "check_id": STR_005,
         "path": PRIMARY_DOCUMENT_PATH.as_posix(),
         "status": "FAIL",
     }
@@ -447,7 +362,7 @@ def check_primary_document_sections(project_root: Path) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# PBIQG-STR-007 — Проверка статусов тематических областей
+# PBIQG-STR-006 — Проверка статусов тематических областей
 # ---------------------------------------------------------------------------
 
 SECTION_STATUS_LABEL = "**Статус:**"
@@ -459,12 +374,12 @@ ALLOWED_SECTION_STATUSES = frozenset(
 def check_primary_document_section_statuses(project_root: Path) -> dict:
     """Проверяет один допустимый статус в начале каждого обязательного H2.
 
-    Работает с Markdown-частью после STR-006. Собирает диагностику всех
+    Работает с Markdown-частью после STR-005. Собирает диагностику всех
     14 областей в одном результате; раздел 15 и смысл сведений не оценивает.
     """
 
     result = {
-        "check_id": STR_007,
+        "check_id": STR_006,
         "path": PRIMARY_DOCUMENT_PATH.as_posix(),
         "status": "FAIL",
     }
@@ -485,7 +400,7 @@ def check_primary_document_section_statuses(project_root: Path) -> dict:
         if names not in (REQUIRED_SECTIONS, REQUIRED_SECTIONS + (OPTIONAL_SECTION,)):
             return {
                 **result,
-                "message": "Не удалось определить обязательные разделы H2. Требуется PASS для STR-006.",
+                "message": "Не удалось определить обязательные разделы H2. Требуется PASS для STR-005.",
             }
 
         # Записями статуса считаются строки абзацев с зарезервированной
@@ -553,7 +468,7 @@ def check_primary_document_section_statuses(project_root: Path) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# PBIQG-STR-008 — Проверка внутренней структуры тематических областей
+# PBIQG-STR-007 — Проверка внутренней структуры тематических областей
 # ---------------------------------------------------------------------------
 
 CONTENT_SUBSECTION = "Содержание"
@@ -705,12 +620,12 @@ def _check_area_subsections(tokens: list[Token], status: str) -> list[str]:
 def check_primary_document_section_structure(project_root: Path) -> dict:
     """Проверяет подразделы 14 обязательных тематических областей и раздел 15.
 
-    После STR-007 использует статус для определения обязательных, условных
+    После STR-006 использует статус для определения обязательных, условных
     и запрещённых H3. Собирает все нарушения, не оценивая смысл сведений.
     """
 
     result = {
-        "check_id": STR_008,
+        "check_id": STR_007,
         "path": PRIMARY_DOCUMENT_PATH.as_posix(),
         "status": "FAIL",
     }
@@ -726,7 +641,7 @@ def check_primary_document_section_structure(project_root: Path) -> dict:
         ]
         names = tuple(title for _, title, _, _ in headings)
         if names not in (REQUIRED_SECTIONS, REQUIRED_SECTIONS + (OPTIONAL_SECTION,)):
-            return {**result, "message": "Не удалось определить обязательные разделы H2. Требуется PASS для STR-006."}
+            return {**result, "message": "Не удалось определить обязательные разделы H2. Требуется PASS для STR-005."}
 
         valid_status_lines = {
             f"{SECTION_STATUS_LABEL} {status}": status for status in ALLOWED_SECTION_STATUSES
@@ -744,13 +659,13 @@ def check_primary_document_section_structure(project_root: Path) -> dict:
                     violations.append(f"Раздел {title}: подразделы H3–H6 запрещены.")
                 continue
 
-            # STR-007 уже проверяет формат и уникальность статуса. Здесь
+            # STR-006 уже проверяет формат и уникальность статуса. Здесь
             # получаем его значение для выбора правил конкретной области.
             line_end = headings[index + 1][2] if index + 1 < len(headings) else len(lines)
             first_line = next((line for line in lines[heading_end:line_end] if line.strip()), "")
             status = valid_status_lines.get(first_line)
             if status is None:
-                violations.append(f"Раздел {title}: не удалось определить начальный статус. Требуется PASS для STR-007.")
+                violations.append(f"Раздел {title}: не удалось определить начальный статус. Требуется PASS для STR-006.")
                 continue
 
             reasons = _check_area_subsections(section, status)
