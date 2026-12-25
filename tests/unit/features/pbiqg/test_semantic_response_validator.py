@@ -237,3 +237,52 @@ def test_e04_e08_diagnostics(schema, raw, capsys, caplog):
     assert error.value.__cause__ is error.value.__context__ is None
     output = str(error.value) + caplog.text + "".join(capsys.readouterr())
     assert all(marker not in output for marker in ("SECRET", "PRIVATE", raw))
+
+
+@pytest.mark.parametrize("field", ["message", "impact", "location", "content"])
+@pytest.mark.parametrize("surrogate", ["\ud800", "\udc00"], ids=["high", "low"])
+def test_unicode_surrogate(schema, field, surrogate):
+    """U01–U03. Отклоняет одиночный суррогат после снятия JSON-экранирования."""
+    item = finding(FIRST if field == "message" else GAP)
+    target = item if field in item else item["evidence"][0]
+    target[field] = surrogate
+    with pytest.raises(SemanticResponseError, match="UTF-8"):
+        validate(encode(item), BRIEF, schema)
+
+
+def test_unicode_raw(schema):
+    """U04. Проверяет суррогат непосредственно в строке Python."""
+    raw = json.dumps({"findings": [finding(FIRST) | {"message": "\ud800"}]}, ensure_ascii=False)
+    with pytest.raises(SemanticResponseError, match="UTF-8"):
+        validate(raw, BRIEF, schema)
+
+
+@pytest.mark.parametrize("escaped", [True, False], ids=["escaped", "direct"])
+@pytest.mark.parametrize("message", ["Склад № 3 — 東京", "😀"], ids=["U05", "U06"])
+def test_unicode_valid(schema, message, escaped):
+    """Сохраняет допустимые символы независимо от формы передачи."""
+    expected = {"findings": [finding(FIRST) | {"message": message}]}
+    result = validate(json.dumps(expected, ensure_ascii=escaped), BRIEF, schema)
+    assert result == expected
+    json.dumps(result, ensure_ascii=False).encode("utf-8")
+
+
+def test_unicode_private(schema, capsys, caplog):
+    """U07. Отказывает целиком без утечки данных и цепочки исключений."""
+    bad = finding(FIRST) | {"message": "СЕКРЕТ_ОТВЕТА\udfff"}
+    with pytest.raises(SemanticResponseError) as error:
+        validate(encode(finding(FIRST), bad, finding(SECOND)), BRIEF + " СЕКРЕТ_БРИФА", schema)
+    assert str(error.value) == "Ответ содержит символы, недопустимые в UTF-8."
+    assert error.value.__context__ is error.value.__cause__ is None
+    assert capsys.readouterr() == ("", "")
+    assert not caplog.records
+
+
+def test_unicode_roundtrip(schema):
+    """U08. Проверяет запись в память без изменений результата и схемы."""
+    original_schema = deepcopy(schema)
+    raw = encode(finding(FIRST) | {"impact": "Нужна проверка 🔍"})
+    result = validate(raw, BRIEF, schema)
+    payload = json.dumps(result, ensure_ascii=False).encode("utf-8")
+    assert json.loads(payload) == result == json.loads(raw)
+    assert schema == original_schema

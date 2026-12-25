@@ -47,6 +47,26 @@ def _parse(content: str) -> object:
     raise SemanticResponseError("Ответ не удалось разобрать как единый документ JSON.")
 
 
+def _check_utf8(data: object) -> None:
+    """Проверяет строки и ключи после декодирования JSON без изменения ответа."""
+    pending = [data]
+    try:
+        while pending:
+            value = pending.pop()
+            if isinstance(value, str):
+                value.encode("utf-8")
+            elif isinstance(value, dict):
+                pending.extend(value)
+                pending.extend(value.values())
+            elif isinstance(value, list):
+                pending.extend(value)
+    except UnicodeEncodeError:
+        pass
+    else:
+        return
+    raise SemanticResponseError("Ответ содержит символы, недопустимые в UTF-8.")
+
+
 def _matches_schema(data: object, schema: dict) -> bool:
     """Проверяет и неиспользованные ссылки схемы без внешнего загрузчика."""
     try:
@@ -79,6 +99,7 @@ def validate_semantic_response(
 ) -> dict:
     """Проверяет исходный ответ LLM по схеме и тексту переданного брифа."""
     data = _parse(content)
+    _check_utf8(data)
     if not _matches_schema(data, response_schema):
         raise SemanticResponseError("Ответ не соответствует схеме.")
 
