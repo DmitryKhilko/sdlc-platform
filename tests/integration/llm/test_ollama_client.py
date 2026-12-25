@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+import yaml
 from jsonschema import Draft202012Validator
 
 from sdlc_platform.llm import LLMError, LLMRequest, create_client
@@ -14,6 +15,7 @@ from sdlc_platform.llm.config import load_profile
 from sdlc_platform.llm.ollama_client import OllamaClient
 
 ROOT = Path(__file__).resolve().parents[3]
+CONFIG = ROOT / "configs/llm.yaml"
 SIMPLE = {"type": "object", "required": ["answer"], "additionalProperties": False,
           "properties": {"answer": {"type": "string"}}}
 
@@ -21,6 +23,7 @@ SIMPLE = {"type": "object", "required": ["answer"], "additionalProperties": Fals
 class Probe(OllamaClient):
     """Разрешает только в тесте исследовать ещё не принятый релиз."""
 
+    api_done = None
     counts = (None, None)
     reason = None
     done = False
@@ -31,6 +34,7 @@ class Probe(OllamaClient):
         return "llamacpp"
 
     def _result(self, data, elapsed):
+        self.api_done = data.get("done")
         self.done = data.get("done") is True and not any(
             data.get(k) for k in ("truncated", "shifted", "context_shifted", "input_truncated")
         )
@@ -56,7 +60,7 @@ def _validate(content, schema, contradiction):
 
 
 def _boundary(actual, incoming, outgoing, limit, reason, done):
-    """Последний предсказанный токен ещё не включён в KV-кэш llama.cpp b13269."""
+    """Для K02 требуется точное равенство по API при неисчерпанном лимите выхода."""
     return (done and reason == "length" and all(type(n) is int for n in (actual, incoming, outgoing))
             and actual >= 2048 and 0 < incoming < actual and 0 < outgoing < limit
             and incoming + outgoing == actual)
@@ -83,7 +87,7 @@ def test_i01_i09_sequence(tmp_path, request):
         pytest.fail("Укажите OLLAMA_TEST_MODEL из списка профилей.")
     selection = tmp_path / "selection.yaml"
     selection.write_text(f"llm:\n  active_client: ollama\n  active_model: {model}\n")
-    config = ROOT / "configs/llm.yaml"
+    config = CONFIG
     p = load_profile(config, selection)
     schema = json.loads((ROOT / "prompts/pbiqg/semantic-response.schema.json").read_text())
     small = replace(p, context_window=2048, max_output_tokens=128)
@@ -128,7 +132,7 @@ def test_i01_i09_sequence(tmp_path, request):
                     if passed:
                         print(error.message, flush=True)
                 elif case == "I07-window":
-                    passed = identity[0] == "0.40.23" and _boundary(
+                    passed = client.unloaded and identity[0] == "0.40.23" and _boundary(
                         client.observed, *counts, profile.max_output_tokens, client.reason, client.done
                     )
                 elif case == "I07":
@@ -145,6 +149,14 @@ def test_i01_i09_sequence(tmp_path, request):
             issue = _validate(result.content, fmt, case == "I04")
             passed = case in groups["accept"] and not issue
             code = issue or "OK"
+        if case == "I07-window" and not passed:
+            values = (client.observed, *counts)
+            gap = "unknown"
+            if all(type(n) is int and 0 <= n < 2**63 for n in values):
+                gap = client.observed - sum(counts)
+            reason = client.reason if client.reason in ("length", "stop") else "unknown"
+            done = client.api_done if type(client.api_done) is bool else "unknown"
+            print(f"API_BOUNDARY_UNCONFIRMED gap={gap} done={done} reason={reason}", flush=True)
         if client.observed is not None:
             print("runner=llamacpp" if mode != "accept" else "runner=verified", flush=True)
         _progress(model, case, profile, client.observed, counts, monotonic() - start, code, free)
@@ -188,9 +200,55 @@ def test_k07_stop(tmp_path, request, monkeypatch, capsys, failure):
 def test_k06_factory(tmp_path, request, monkeypatch):
     """Приёмка проходит через штатную фабрику и останавливается на пустом допуске."""
     monkeypatch.setenv("OLLAMA_TEST_MODEL", "qwen3.5:4b")
+    data = yaml.safe_load(CONFIG.read_text())
+    data["clients"]["ollama"]["compatibility"]["verified_profiles"] = []
+    path = tmp_path / "empty.yaml"
+    path.write_text(yaml.safe_dump(data))
+    monkeypatch.setattr(__name__ + ".CONFIG", path)
     monkeypatch.setenv("OLLAMA_TEST_CASE", "accept")
     monkeypatch.setattr(OllamaClient, "_preflight", lambda self: ("0.0.1", "a"*64, "test"))
     monkeypatch.setattr(Probe, "_verify", lambda *args: pytest.fail("Probe", pytrace=False))
     monkeypatch.setattr(OllamaClient, "_exchange", lambda *args: pytest.fail("HTTP", pytrace=False))
     with pytest.raises(pytest.fail.Exception, match="I02 не подтверждён"):
         test_i01_i09_sequence(tmp_path, request)
+
+
+# -----------------------------------------------------------------------------
+# PBIQG-SEM-001 — Диагностика границы окна K02
+# -----------------------------------------------------------------------------
+@pytest.mark.parametrize("incoming,outgoing,reason,observed,free,expected", [
+    (1993, 55, "length", 2048, True, True),
+    (1992, 54, "length", 2048, True, False),
+    (1993, 55, "stop", 2048, True, False),
+    (1920, 128, "length", 2048, True, False),
+    (1993, 55, "length", None, True, False),
+    (1993, 55, "length", 2048, False, False),
+    (1993, 55, "secret", 2048, True, False),
+])
+def test_k02_sequence(tmp_path, request, monkeypatch, capsys, incoming, outgoing, reason, observed, free, expected):
+    """Проверяет итог пробы и безопасный вывод при неполных свидетельствах."""
+    monkeypatch.setenv("OLLAMA_TEST_MODEL", "qwen3.5:4b")
+    monkeypatch.setenv("OLLAMA_TEST_CASE", "I07-window")
+    monkeypatch.setattr(OllamaClient, "_preflight", lambda self: ("0.40.23", "a"*64, "llamacpp"))
+
+    def generate(self, payload):
+        """Воспроизводит отказ клиента без сети и системного журнала."""
+        self.observed, self.unloaded, self.observation_error = observed, free, None
+        self.counts, self.reason = (incoming, outgoing), reason
+        self.done = self.api_done = True
+        raise LLMError("CONTEXT_LIMIT", "secret")
+
+    monkeypatch.setattr(Probe, "generate", generate)
+    if expected:
+        test_i01_i09_sequence(tmp_path, request)
+    else:
+        with pytest.raises(pytest.fail.Exception, match="I07-window не подтверждён"):
+            test_i01_i09_sequence(tmp_path, request)
+    output = capsys.readouterr().out
+    assert ("API_BOUNDARY_UNCONFIRMED" in output) is not expected
+    assert "secret" not in output
+    assert f"in={incoming} out={outgoing} code=CONTEXT_LIMIT" in output
+    assert ("unloaded=yes" if free else "unloaded=unknown") in output
+    if not expected:
+        gap = observed - incoming - outgoing if observed else "unknown"
+        assert f"gap={gap} done=True reason=" in output
