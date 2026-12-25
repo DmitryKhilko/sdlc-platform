@@ -1,4 +1,4 @@
-"""Модульные тесты структурных проверок PBIQG (STR-001–STR-008)."""
+"""Модульные тесты структурных проверок PBIQG (STR-001–STR-007)."""
 
 from codecs import BOM_UTF8
 from pathlib import Path
@@ -14,12 +14,11 @@ from sdlc_platform.features.pbiqg.structural_checks import (
     check_primary_document_section_statuses,
     check_primary_document_section_structure,
     check_primary_document_title,
-    check_supplementary_materials,
 )
 
 
 # Эталонный путь и метаданные заданы независимо от констант реализации.
-BRIEF_PATH = "docs/requirements/business-context/business-brief.md"
+BRIEF_PATH = "docs/requirements/business-context/product-brief.md"
 VALID_YAML = (
     "id: 01a2aa00-1234-7abc-8def-1234567890ab\n"
     'title: "Бизнес-бриф продукта"\n'
@@ -46,16 +45,14 @@ def create_primary_document(project_root, content, yaml_text=VALID_YAML):
     return write_primary_document(project_root, f"---\n{yaml_text}\n---\n\n{body}\n")
 
 
-def assert_result(result, check_id, status, *, material_check=False):
+def assert_result(result, check_id, status):
     """Проверяет неизменность контракта результата и наличие диагностики."""
 
-    additional_field = "unavailable" if material_check else "path"
-    assert set(result) == {"check_id", "status", "message", additional_field}
+    assert set(result) == {"check_id", "status", "message", "path"}
     assert result["check_id"] == check_id
     assert result["status"] == status
     assert isinstance(result["message"], str) and result["message"].strip()
-    if not material_check:
-        assert result["path"] == BRIEF_PATH
+    assert result["path"] == BRIEF_PATH
 
 
 class FailingMarkdownParser:
@@ -98,10 +95,11 @@ def test_primary_document_missing(tmp_path):
     assert_result(result, "PBIQG-STR-001", "FAIL")
 
 
-def test_primary_document_old_path_not_used(tmp_path):
+@pytest.mark.parametrize("legacy", ["docs/common/business-brief.md", "docs/requirements/business-context/business-brief.md"])
+def test_primary_document_old_path_not_used(tmp_path, legacy):
     """Наличие брифа только по старому пути не считается успехом."""
 
-    old_path = tmp_path / "docs/common/business-brief.md"
+    old_path = tmp_path / legacy
     old_path.parent.mkdir(parents=True)
     old_path.write_text(VALID_H1, encoding="utf-8")
 
@@ -175,216 +173,7 @@ def test_primary_document_readable_missing(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# PBIQG-STR-003 — Тесты проверки доступности дополнительных материалов
-# ---------------------------------------------------------------------------
-
-def test_supplementary_markdown_and_image_available(tmp_path):
-    """Проверяет допуск существующих локальных файлов Markdown и PNG."""
-
-    # Создаём основной бриф со ссылками на два дополнительных материала.
-    create_primary_document(
-        tmp_path,
-        """
-        [Дополнительный документ](docs/requirements/business-context/concept.md)
-
-        ![Схема](docs/requirements/business-context/architecture.png)
-        """,
-    )
-
-    # Создаём материалы, на которые ссылается бриф.
-    materials_dir = tmp_path / "docs/requirements/business-context"
-    materials_dir.mkdir(parents=True, exist_ok=True)
-
-    (materials_dir / "concept.md").write_text(
-        "# Концепция",
-        encoding="utf-8",
-    )
-    (materials_dir / "architecture.png").write_bytes(b"PNG test data")
-
-    result = check_supplementary_materials(tmp_path)
-
-    assert_result(result, "PBIQG-STR-003", "PASS", material_check=True)
-    assert result["unavailable"] == []
-
-
-def test_supplementary_material_missing(tmp_path):
-    """Проверяет диагностику отсутствующего локального материала."""
-
-    create_primary_document(
-        tmp_path,
-        "[Дополнительный документ](docs/requirements/business-context/concept.md)",
-    )
-
-    result = check_supplementary_materials(tmp_path)
-
-    assert result["status"] == "FAIL"
-    assert result["unavailable"] == ["docs/requirements/business-context/concept.md"]
-
-
-def test_unsupported_supplementary_material_format(tmp_path):
-    """Проверяет отказ для неподдерживаемого расширения файла."""
-
-    create_primary_document(
-        tmp_path,
-        "[Документ](docs/requirements/business-context/concept.pdf)",
-    )
-
-    result = check_supplementary_materials(tmp_path)
-
-    assert result["status"] == "FAIL"
-    assert result["unavailable"] == ["docs/requirements/business-context/concept.pdf"]
-
-
-def test_external_links_are_ignored(tmp_path):
-    """Подтверждает, что внешние ссылки не влияют на результат."""
-
-    create_primary_document(
-        tmp_path,
-        """
-        [Внешний сайт](https://example.com)
-        [Внешний документ](https://example.com/document.pdf)
-        """,
-    )
-
-    result = check_supplementary_materials(tmp_path)
-
-    assert result["status"] == "PASS"
-    assert result["unavailable"] == []
-
-
-def test_duplicate_material_links_are_checked_once(tmp_path):
-    """Проверяет удаление повторов в списке недоступных ссылок."""
-
-    create_primary_document(
-        tmp_path,
-        """
-        [Документ](docs/requirements/business-context/concept.md)
-        [Повторная ссылка](docs/requirements/business-context/concept.md)
-        """,
-    )
-
-    result = check_supplementary_materials(tmp_path)
-
-    assert result["status"] == "FAIL"
-    assert result["unavailable"] == ["docs/requirements/business-context/concept.md"]
-
-
-def test_material_outside_project_is_not_accessed(tmp_path):
-    """Проверяет результат FAIL для ссылки за пределы репозитория."""
-
-    create_primary_document(
-        tmp_path,
-        "[Внешний файл](../external.md)",
-    )
-
-    result = check_supplementary_materials(tmp_path)
-
-    assert result["status"] == "FAIL"
-    assert result["unavailable"] == ["../external.md"]
-
-
-@pytest.mark.parametrize(
-    ("body", "status", "unavailable"),
-    [
-        pytest.param(VALID_H1, "PASS", [], id="yaml-link-ignored"),
-        pytest.param(
-            f"{VALID_H1}\n\n[Материал](missing.md)", "FAIL", ["missing.md"], id="markdown-link-checked"
-        ),
-    ],
-)
-def test_supplementary_materials_only_markdown(tmp_path, body, status, unavailable):
-    """Ссылки в summary никогда не анализируются как Markdown-материалы."""
-
-    metadata = VALID_YAML.replace(
-        'summary: "Описание контрольного продукта."',
-        "summary: |-\n  [Материал](missing.md)",
-    )
-    create_primary_document(tmp_path, body, metadata)
-
-    result = check_supplementary_materials(tmp_path)
-    assert_result(result, "PBIQG-STR-003", status, material_check=True)
-    assert result["unavailable"] == unavailable
-
-
-def test_supplementary_materials_url_path(tmp_path):
-    """Декодирует URL, игнорирует якоря и query, учитывает регистр расширения."""
-
-    (tmp_path / "a b.PNG").write_bytes(b"test")
-    create_primary_document(
-        tmp_path, f"{VALID_H1}\n\n![Изображение](a%20b.PNG?x=1#id)\n\n[Якорь](#id)"
-    )
-    result = check_supplementary_materials(tmp_path)
-    assert_result(result, "PBIQG-STR-003", "PASS", material_check=True)
-    assert result["unavailable"] == []
-
-
-def test_supplementary_materials_symlink_outside(tmp_path, monkeypatch):
-    """Не читает материал, на который ведёт ссылка за пределы корня."""
-
-    project = tmp_path / "project"
-    project.mkdir()
-    external = tmp_path / "external.md"
-    external.write_text("external", encoding="utf-8")
-    (project / "external.md").symlink_to(external)
-    create_primary_document(project, "[Материал](external.md)")
-
-    original_read = Path.read_bytes
-
-    def reject_external_read(path):
-        """Подтверждает отсутствие попытки чтения внешнего файла."""
-
-        assert path.resolve() != external.resolve()
-        return original_read(path)
-
-    monkeypatch.setattr(Path, "read_bytes", reject_external_read)
-    result = check_supplementary_materials(project)
-    assert_result(result, "PBIQG-STR-003", "FAIL", material_check=True)
-    assert result["unavailable"] == ["external.md"]
-
-
-def test_supplementary_materials_unreadable_file(tmp_path, monkeypatch):
-    """Ошибка чтения материала попадает в unavailable."""
-
-    material = tmp_path / "material.md"
-    material.write_text("material", encoding="utf-8")
-    create_primary_document(tmp_path, "[Материал](material.md)")
-    original_read = Path.read_bytes
-
-    def fail_material_read(path):
-        """Имитирует ошибку только при чтении дополнительного файла."""
-
-        if path == material:
-            raise PermissionError("Simulated material read failure")
-        return original_read(path)
-
-    monkeypatch.setattr(Path, "read_bytes", fail_material_read)
-    result = check_supplementary_materials(tmp_path)
-    assert_result(result, "PBIQG-STR-003", "FAIL", material_check=True)
-    assert result["unavailable"] == ["material.md"]
-
-
-def test_supplementary_materials_missing_front_matter(tmp_path):
-    """При невозможности выделения Markdown результат FAIL без списка ссылок."""
-
-    write_primary_document(tmp_path, "[Материал](missing.md)")
-    result = check_supplementary_materials(tmp_path)
-    assert_result(result, "PBIQG-STR-003", "FAIL", material_check=True)
-    assert result["unavailable"] == []
-
-
-def test_supplementary_materials_parser_error(tmp_path, monkeypatch):
-    """Исключение парсера не выходит за границы проверки."""
-
-    create_primary_document(tmp_path, VALID_H1)
-    mock_markdown_parser_failure(monkeypatch)
-    result = check_supplementary_materials(tmp_path)
-    assert_result(result, "PBIQG-STR-003", "FAIL", material_check=True)
-    assert result["unavailable"] == []
-    assert "Simulated parser failure" in result["message"]
-
-
-# ---------------------------------------------------------------------------
-# PBIQG-STR-004 — Тесты корректности YAML front matter и разбора Markdown
+# PBIQG-STR-003 — Тесты корректности YAML front matter и разбора Markdown
 # ---------------------------------------------------------------------------
 
 def test_primary_document_markdown_parse(tmp_path):
@@ -408,7 +197,7 @@ def test_primary_document_markdown_parse(tmp_path):
 
     result = check_primary_document_markdown_parse(tmp_path)
 
-    assert_result(result, "PBIQG-STR-004", "PASS")
+    assert_result(result, "PBIQG-STR-003", "PASS")
 
 
 def test_primary_document_markdown_parse_error(tmp_path, monkeypatch):
@@ -420,7 +209,7 @@ def test_primary_document_markdown_parse_error(tmp_path, monkeypatch):
 
     result = check_primary_document_markdown_parse(tmp_path)
 
-    assert_result(result, "PBIQG-STR-004", "FAIL")
+    assert_result(result, "PBIQG-STR-003", "FAIL")
     assert "Simulated parser failure" in result["message"]
 
 
@@ -435,7 +224,7 @@ def test_primary_document_yaml_active_reordered(tmp_path):
         "id: 01a2aa00-1234-7abc-8def-1234567890ab"
     )
     create_primary_document(tmp_path, VALID_H1, metadata)
-    assert_result(check_primary_document_markdown_parse(tmp_path), "PBIQG-STR-004", "PASS")
+    assert_result(check_primary_document_markdown_parse(tmp_path), "PBIQG-STR-003", "PASS")
 
 
 @pytest.mark.parametrize(
@@ -453,7 +242,7 @@ def test_primary_document_yaml_boundaries(tmp_path, content):
 
     write_primary_document(tmp_path, content)
     result = check_primary_document_markdown_parse(tmp_path)
-    assert_result(result, "PBIQG-STR-004", "FAIL")
+    assert_result(result, "PBIQG-STR-003", "FAIL")
     assert "Заголовок YAML" in result["message"]
 
 
@@ -478,7 +267,7 @@ def test_primary_document_yaml_invalid_structure(tmp_path, metadata):
 
     create_primary_document(tmp_path, VALID_H1, metadata)
     result = check_primary_document_markdown_parse(tmp_path)
-    assert_result(result, "PBIQG-STR-004", "FAIL")
+    assert_result(result, "PBIQG-STR-003", "FAIL")
     if metadata.count("summary") == 2:
         assert "Повторяющийся ключ YAML" in result["message"]
 
@@ -490,7 +279,7 @@ def test_primary_document_yaml_missing_field(tmp_path, field):
     metadata = "\n".join(line for line in VALID_YAML.splitlines() if not line.startswith(f"{field}:"))
     create_primary_document(tmp_path, VALID_H1, metadata)
     result = check_primary_document_markdown_parse(tmp_path)
-    assert_result(result, "PBIQG-STR-004", "FAIL")
+    assert_result(result, "PBIQG-STR-003", "FAIL")
     assert field in result["message"]
 
 
@@ -505,7 +294,7 @@ def test_primary_document_yaml_nonstring_field(tmp_path, field, value):
     )
     create_primary_document(tmp_path, VALID_H1, metadata)
     result = check_primary_document_markdown_parse(tmp_path)
-    assert_result(result, "PBIQG-STR-004", "FAIL")
+    assert_result(result, "PBIQG-STR-003", "FAIL")
     assert field in result["message"]
 
 
@@ -537,7 +326,7 @@ def test_primary_document_yaml_invalid_value(tmp_path, field, value):
     )
     create_primary_document(tmp_path, VALID_H1, metadata)
     result = check_primary_document_markdown_parse(tmp_path)
-    assert_result(result, "PBIQG-STR-004", "FAIL")
+    assert_result(result, "PBIQG-STR-003", "FAIL")
     assert field in result["message"]
 
 
@@ -557,7 +346,7 @@ def test_primary_document_yaml_only_markdown_to_parser(tmp_path, monkeypatch):
             return []
 
     monkeypatch.setattr("sdlc_platform.features.pbiqg.structural_checks.MarkdownIt", RecordingParser)
-    assert_result(check_primary_document_markdown_parse(tmp_path), "PBIQG-STR-004", "PASS")
+    assert_result(check_primary_document_markdown_parse(tmp_path), "PBIQG-STR-003", "PASS")
     assert brief.read_bytes() == original
 
 
@@ -566,11 +355,11 @@ def test_primary_document_yaml_crlf(tmp_path):
 
     brief = create_primary_document(tmp_path, VALID_H1)
     brief.write_bytes(brief.read_bytes().replace(b"\n", b"\r\n"))
-    assert_result(check_primary_document_markdown_parse(tmp_path), "PBIQG-STR-004", "PASS")
+    assert_result(check_primary_document_markdown_parse(tmp_path), "PBIQG-STR-003", "PASS")
 
 
 # ---------------------------------------------------------------------------
-# PBIQG-STR-005 — Тесты проверки обязательного заголовка H1
+# PBIQG-STR-004 — Тесты проверки обязательного заголовка H1
 # ---------------------------------------------------------------------------
 
 def test_primary_document_title_valid(tmp_path):
@@ -589,7 +378,7 @@ def test_primary_document_title_valid(tmp_path):
 
     result = check_primary_document_title(tmp_path)
 
-    assert_result(result, "PBIQG-STR-005", "PASS")
+    assert_result(result, "PBIQG-STR-004", "PASS")
 
 
 def test_primary_document_title_missing(tmp_path):
@@ -670,16 +459,16 @@ def test_primary_document_title_first_nonempty_line(tmp_path, body, status):
     """Сравнивает исходную первую непустую строку и учитывает все H1."""
 
     write_primary_document(tmp_path, f"---\n{VALID_YAML}\n---\n{body}\n")
-    assert_result(check_primary_document_title(tmp_path), "PBIQG-STR-005", status)
+    assert_result(check_primary_document_title(tmp_path), "PBIQG-STR-004", status)
 
 
 def test_primary_document_title_metadata_mismatch(tmp_path):
-    """При прямом вызове STR-005 сравнивает H1 с YAML title."""
+    """При прямом вызове STR-004 сравнивает H1 с YAML title."""
 
     metadata = VALID_YAML.replace('title: "Бизнес-бриф продукта"', 'title: "Другой текст"')
     create_primary_document(tmp_path, VALID_H1, metadata)
     result = check_primary_document_title(tmp_path)
-    assert_result(result, "PBIQG-STR-005", "FAIL")
+    assert_result(result, "PBIQG-STR-004", "FAIL")
     assert "title" in result["message"]
 
 
@@ -688,7 +477,7 @@ def test_primary_document_title_ignores_yaml_heading(tmp_path):
 
     metadata = VALID_YAML.replace('summary: "Описание контрольного продукта."', "summary: |-\n  # Другой H1")
     create_primary_document(tmp_path, VALID_H1, metadata)
-    assert_result(check_primary_document_title(tmp_path), "PBIQG-STR-005", "PASS")
+    assert_result(check_primary_document_title(tmp_path), "PBIQG-STR-004", "PASS")
 
 
 def test_primary_document_title_parser_error(tmp_path, monkeypatch):
@@ -697,12 +486,12 @@ def test_primary_document_title_parser_error(tmp_path, monkeypatch):
     create_primary_document(tmp_path, VALID_H1)
     mock_markdown_parser_failure(monkeypatch)
     result = check_primary_document_title(tmp_path)
-    assert_result(result, "PBIQG-STR-005", "FAIL")
+    assert_result(result, "PBIQG-STR-004", "FAIL")
     assert "Simulated parser failure" in result["message"]
 
 
 # ---------------------------------------------------------------------------
-# PBIQG-STR-006 — Тесты проверки состава и порядка разделов H2
+# PBIQG-STR-005 — Тесты проверки состава и порядка разделов H2
 # ---------------------------------------------------------------------------
 
 REQUIRED_H2 = [
@@ -755,7 +544,7 @@ def test_primary_document_sections(tmp_path, headings, status):
 
     result = check_primary_document_sections(tmp_path)
 
-    assert_result(result, "PBIQG-STR-006", status)
+    assert_result(result, "PBIQG-STR-005", status)
     if "> ## 5. Критерии успеха" in headings:
         assert "Вложенный H2" in result["message"]
         assert "5. Критерии успеха" in result["message"]
@@ -771,7 +560,7 @@ def test_primary_document_sections_ignores_yaml_heading(tmp_path):
         'summary: "Описание контрольного продукта."', "summary: |-\n  ## Посторонний раздел"
     )
     create_primary_document(tmp_path, "\n\n".join([VALID_H1, *REQUIRED_H2]), metadata)
-    assert_result(check_primary_document_sections(tmp_path), "PBIQG-STR-006", "PASS")
+    assert_result(check_primary_document_sections(tmp_path), "PBIQG-STR-005", "PASS")
 
 
 def test_primary_document_sections_parser_error(tmp_path, monkeypatch):
@@ -780,12 +569,12 @@ def test_primary_document_sections_parser_error(tmp_path, monkeypatch):
     create_primary_document(tmp_path, "\n\n".join([VALID_H1, *REQUIRED_H2]))
     mock_markdown_parser_failure(monkeypatch)
     result = check_primary_document_sections(tmp_path)
-    assert_result(result, "PBIQG-STR-006", "FAIL")
+    assert_result(result, "PBIQG-STR-005", "FAIL")
     assert "Simulated parser failure" in result["message"]
 
 
 # ---------------------------------------------------------------------------
-# PBIQG-STR-007 — Тесты проверки статусов тематических областей
+# PBIQG-STR-006 — Тесты проверки статусов тематических областей
 # ---------------------------------------------------------------------------
 
 VALID_SECTION_STATUS_LINE = "**Статус:** KNOWN"
@@ -818,7 +607,7 @@ def test_section_statuses_all_allowed_values(tmp_path, status):
     create_brief_with_section_statuses(
         tmp_path, section_bodies={number: f"**Статус:** {status}" for number in range(1, 15)}
     )
-    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-007", "PASS")
+    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-006", "PASS")
 
 
 def test_section_statuses_mixed_values(tmp_path):
@@ -828,7 +617,7 @@ def test_section_statuses_mixed_values(tmp_path):
     create_brief_with_section_statuses(
         tmp_path, section_bodies={number: f"**Статус:** {value}" for number, value in enumerate(statuses, 1)}
     )
-    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-007", "PASS")
+    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-006", "PASS")
 
 
 @pytest.mark.parametrize(
@@ -843,7 +632,7 @@ def test_section_statuses_optional_notes_ignored(tmp_path, notes):
     """Необязательный раздел 15 исключён из контроля статусов."""
 
     create_brief_with_section_statuses(tmp_path, notes=notes)
-    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-007", "PASS")
+    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-006", "PASS")
 
 
 @pytest.mark.parametrize("separator", ["\n", "\n\n", "\n\n\n", "\n  \n"], ids=["zero", "one", "two", "spaces"])
@@ -851,7 +640,7 @@ def test_section_statuses_blank_lines(tmp_path, separator):
     """Количество пустых строк между H2 и статусом не проверяется."""
 
     create_brief_with_section_statuses(tmp_path, separator=separator)
-    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-007", "PASS")
+    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-006", "PASS")
 
 
 def test_section_statuses_text_mention_ignored(tmp_path):
@@ -861,7 +650,7 @@ def test_section_statuses_text_mention_ignored(tmp_path):
         tmp_path,
         section_bodies={4: VALID_SECTION_STATUS_LINE + "\n\nСотрудник упомянул **Статус:** UNKNOWN."},
     )
-    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-007", "PASS")
+    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-006", "PASS")
 
 
 def test_section_statuses_code_block_ignored(tmp_path):
@@ -871,7 +660,7 @@ def test_section_statuses_code_block_ignored(tmp_path):
         tmp_path,
         section_bodies={4: VALID_SECTION_STATUS_LINE + "\n\n```text\n**Статус:** UNKNOWN\n```"},
     )
-    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-007", "PASS")
+    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-006", "PASS")
 
 
 def test_section_statuses_ignore_yaml(tmp_path):
@@ -882,7 +671,7 @@ def test_section_statuses_ignore_yaml(tmp_path):
         "summary: |-\n  ## 4. Бизнес-цели\n  **Статус:** INVALID",
     )
     create_brief_with_section_statuses(tmp_path, yaml_text=metadata)
-    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-007", "PASS")
+    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-006", "PASS")
 
 
 @pytest.mark.parametrize(
@@ -922,10 +711,10 @@ def test_section_statuses_invalid_record(tmp_path, section_body):
 
     create_brief_with_section_statuses(tmp_path, section_bodies={4: section_body})
     result = check_primary_document_section_statuses(tmp_path)
-    assert_result(result, "PBIQG-STR-007", "FAIL")
+    assert_result(result, "PBIQG-STR-006", "FAIL")
     if section_body.endswith("\n---"):
-        # Setext H2 изменяет последовательность H2, поэтому STR-006 не может пройти.
-        assert "STR-006" in result["message"]
+        # Setext H2 изменяет последовательность H2, поэтому STR-005 не может пройти.
+        assert "STR-005" in result["message"]
     else:
         assert "Раздел 4. Бизнес-цели:" in result["message"]
         assert "Раздел 5." not in result["message"]
@@ -945,7 +734,7 @@ def test_section_statuses_aggregate_all_violations(tmp_path):
         notes="**Статус:** INVALID",
     )
     result = check_primary_document_section_statuses(tmp_path)
-    assert_result(result, "PBIQG-STR-007", "FAIL")
+    assert_result(result, "PBIQG-STR-006", "FAIL")
     message = result["message"]
     expected = ["Раздел 1.", "Раздел 4.", "Раздел 7.", "Раздел 14."]
     assert all(section in message for section in expected)
@@ -962,14 +751,14 @@ def test_section_statuses_all_missing(tmp_path):
 
     create_brief_with_section_statuses(tmp_path, section_bodies={number: "" for number in range(1, 15)})
     result = check_primary_document_section_statuses(tmp_path)
-    assert_result(result, "PBIQG-STR-007", "FAIL")
+    assert_result(result, "PBIQG-STR-006", "FAIL")
     assert all(f"Раздел {number}." in result["message"] for number in range(1, 15))
 
 
 def test_section_statuses_missing_brief(tmp_path):
     """Непосредственный вызов без файла возвращает контролируемый FAIL."""
 
-    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-007", "FAIL")
+    assert_result(check_primary_document_section_statuses(tmp_path), "PBIQG-STR-006", "FAIL")
 
 
 def test_section_statuses_missing_front_matter(tmp_path):
@@ -977,7 +766,7 @@ def test_section_statuses_missing_front_matter(tmp_path):
 
     write_primary_document(tmp_path, VALID_H1)
     result = check_primary_document_section_statuses(tmp_path)
-    assert_result(result, "PBIQG-STR-007", "FAIL")
+    assert_result(result, "PBIQG-STR-006", "FAIL")
     assert "Заголовок YAML" in result["message"]
 
 
@@ -987,7 +776,7 @@ def test_section_statuses_parser_error(tmp_path, monkeypatch):
     create_brief_with_section_statuses(tmp_path)
     mock_markdown_parser_failure(monkeypatch)
     result = check_primary_document_section_statuses(tmp_path)
-    assert_result(result, "PBIQG-STR-007", "FAIL")
+    assert_result(result, "PBIQG-STR-006", "FAIL")
     assert "Simulated parser failure" in result["message"]
 
 
@@ -996,15 +785,13 @@ def test_section_statuses_unidentifiable_sections(tmp_path):
 
     create_primary_document(tmp_path, "\n\n".join([VALID_H1, REQUIRED_H2[0], VALID_SECTION_STATUS_LINE]))
     result = check_primary_document_section_statuses(tmp_path)
-    assert_result(result, "PBIQG-STR-007", "FAIL")
-    assert "STR-006" in result["message"]
+    assert_result(result, "PBIQG-STR-006", "FAIL")
+    assert "STR-005" in result["message"]
 
 
-def test_all_seven_checks_on_one_brief(tmp_path):
-    """Подтверждает совместимость STR-007 с шестью ранее реализованными проверками."""
+def test_all_six_checks_on_one_brief(tmp_path):
+    """Подтверждает совместимость STR-006 с пятью ранее реализованными проверками."""
 
-    material = tmp_path / "concept.md"
-    material.write_text("# Концепция", encoding="utf-8")
     brief = create_brief_with_section_statuses(
         tmp_path, section_bodies={14: VALID_SECTION_STATUS_LINE + "\n\n[Материал](concept.md)"}
     )
@@ -1012,23 +799,19 @@ def test_all_seven_checks_on_one_brief(tmp_path):
     checks = [
         (check_primary_document, "PBIQG-STR-001"),
         (check_primary_document_readable, "PBIQG-STR-002"),
-        (check_primary_document_markdown_parse, "PBIQG-STR-004"),
-        (check_supplementary_materials, "PBIQG-STR-003"),
-        (check_primary_document_title, "PBIQG-STR-005"),
-        (check_primary_document_sections, "PBIQG-STR-006"),
-        (check_primary_document_section_statuses, "PBIQG-STR-007"),
+        (check_primary_document_markdown_parse, "PBIQG-STR-003"),
+        (check_primary_document_title, "PBIQG-STR-004"),
+        (check_primary_document_sections, "PBIQG-STR-005"),
+        (check_primary_document_section_statuses, "PBIQG-STR-006"),
     ]
     for check, check_id in checks:
-        material_check = check_id == "PBIQG-STR-003"
         result = check(tmp_path)
-        assert_result(result, check_id, "PASS", material_check=material_check)
-        if material_check:
-            assert result["unavailable"] == []
+        assert_result(result, check_id, "PASS")
     assert brief.read_bytes() == original
 
 
 # ---------------------------------------------------------------------------
-# PBIQG-STR-008 — Тесты проверки внутренней структуры тематических областей
+# PBIQG-STR-007 — Тесты проверки внутренней структуры тематических областей
 # ---------------------------------------------------------------------------
 
 def valid_area_body(status="KNOWN", *, content="Текст области.", questions=None):
@@ -1066,7 +849,7 @@ def test_section_structure_all_statuses(tmp_path, status, questions):
     create_brief_with_subsections(
         tmp_path, section_bodies={number: valid_area_body(status, questions=questions) for number in range(1, 15)}
     )
-    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-008", "PASS")
+    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-007", "PASS")
 
 
 @pytest.mark.parametrize("status", ["UNKNOWN", "UNANSWERED", "NOT_APPLICABLE"])
@@ -1074,7 +857,7 @@ def test_section_structure_empty_content_allowed(tmp_path, status):
     """Для трёх согласованных статусов Содержание может быть пустым."""
 
     create_brief_with_subsections(tmp_path, section_bodies={4: valid_area_body(status, content="")})
-    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-008", "PASS")
+    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-007", "PASS")
 
 
 @pytest.mark.parametrize(
@@ -1093,7 +876,7 @@ def test_section_structure_formal_content(tmp_path, content):
     """Текст, списки, ссылки и изображения в свободном подразделе допустимы."""
 
     create_brief_with_subsections(tmp_path, section_bodies={4: valid_area_body(content=content)})
-    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-008", "PASS")
+    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-007", "PASS")
 
 
 def test_section_structure_additional_subsections(tmp_path):
@@ -1102,7 +885,7 @@ def test_section_structure_additional_subsections(tmp_path):
     body = valid_area_body("UNKNOWN", questions="- Что известно?")
     body += "\n\n### Дополнительно\n\n#### Деталь\n\nТекст.\n\n### Дополнительно"
     create_brief_with_subsections(tmp_path, section_bodies={4: body})
-    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-008", "PASS")
+    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-007", "PASS")
 
 
 @pytest.mark.parametrize(
@@ -1113,7 +896,7 @@ def test_section_structure_notes_allowed(tmp_path, notes):
     """Раздел 15 не требует статуса и стандартных подразделов."""
 
     create_brief_with_subsections(tmp_path, notes=notes)
-    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-008", "PASS")
+    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-007", "PASS")
 
 
 def test_section_structure_metadata_ignored(tmp_path):
@@ -1124,7 +907,7 @@ def test_section_structure_metadata_ignored(tmp_path):
         "summary: |-\n  ### Источники\n  ### Обоснование UNKNOWN\n  **Статус:** INVALID",
     )
     create_brief_with_subsections(tmp_path, yaml_text=metadata)
-    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-008", "PASS")
+    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-007", "PASS")
 
 
 def test_section_structure_nested_bullet_lists(tmp_path):
@@ -1133,7 +916,7 @@ def test_section_structure_nested_bullet_lists(tmp_path):
     body = valid_area_body(questions="- Вопрос\n    - Уточнение")
     body = body.replace("- Интервью с сотрудником", "- [Источник](concept.md)\n    + ![Схема](concept.png)")
     create_brief_with_subsections(tmp_path, section_bodies={4: body})
-    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-008", "PASS")
+    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-007", "PASS")
 
 
 @pytest.mark.parametrize("status", ["KNOWN", "PARTIALLY_KNOWN"])
@@ -1145,7 +928,7 @@ def test_section_structure_required_content_empty(tmp_path, status, content):
 
     create_brief_with_subsections(tmp_path, section_bodies={4: valid_area_body(status, content=content)})
     result = check_primary_document_section_structure(tmp_path)
-    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert_result(result, "PBIQG-STR-007", "FAIL")
     assert "Раздел 4. Бизнес-цели:" in result["message"]
     assert "пустой обязательный H3 'Содержание'" in result["message"]
 
@@ -1158,7 +941,7 @@ def test_section_structure_missing_mandatory_heading(tmp_path, heading, status):
     body = valid_area_body(status).replace(f"### {heading}\n", f"### Иной {heading}\n")
     create_brief_with_subsections(tmp_path, section_bodies={4: body})
     result = check_primary_document_section_structure(tmp_path)
-    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert_result(result, "PBIQG-STR-007", "FAIL")
     assert f"отсутствует обязательный H3 '{heading}'" in result["message"]
 
 
@@ -1187,7 +970,7 @@ def test_section_structure_required_justification(tmp_path, status, justificatio
         body = body.replace(original, "").rstrip() + "\n\n" + original
     create_brief_with_subsections(tmp_path, section_bodies={4: body})
     result = check_primary_document_section_structure(tmp_path)
-    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert_result(result, "PBIQG-STR-007", "FAIL")
     assert "Раздел 4. Бизнес-цели:" in result["message"]
     if change != "misplaced":
         assert justification in result["message"]
@@ -1214,7 +997,7 @@ def test_section_structure_forbidden_justifications(tmp_path, status, forbidden)
     body = valid_area_body(status) + f"\n\n### {forbidden}\n\nЛишнее обоснование."
     create_brief_with_subsections(tmp_path, section_bodies={4: body})
     result = check_primary_document_section_structure(tmp_path)
-    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert_result(result, "PBIQG-STR-007", "FAIL")
     assert f"H3 '{forbidden}' запрещён" in result["message"]
 
 
@@ -1232,7 +1015,7 @@ def test_section_structure_duplicate_reserved(tmp_path, extra, reason):
     body = valid_area_body(questions="- Вопрос?") + "\n\n" + extra
     create_brief_with_subsections(tmp_path, section_bodies={4: body})
     result = check_primary_document_section_structure(tmp_path)
-    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert_result(result, "PBIQG-STR-007", "FAIL")
     assert reason in result["message"]
 
 
@@ -1274,7 +1057,7 @@ def test_section_structure_heading_order_and_level(tmp_path, body, reason):
 
     create_brief_with_subsections(tmp_path, section_bodies={4: body})
     result = check_primary_document_section_structure(tmp_path)
-    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert_result(result, "PBIQG-STR-007", "FAIL")
     assert reason in result["message"]
 
 
@@ -1309,7 +1092,7 @@ def test_section_structure_invalid_bullet_lists(tmp_path, subsection, invalid_li
         body = body.replace("- Вопрос?", invalid_list)
     create_brief_with_subsections(tmp_path, section_bodies={4: body})
     result = check_primary_document_section_structure(tmp_path)
-    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert_result(result, "PBIQG-STR-007", "FAIL")
     assert f"H3 '{subsection}' должен содержать только непустые пункты маркированного списка" in result["message"]
 
 
@@ -1319,7 +1102,7 @@ def test_section_structure_notes_forbid_subsections(tmp_path, notes):
 
     create_brief_with_subsections(tmp_path, notes=notes)
     result = check_primary_document_section_structure(tmp_path)
-    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert_result(result, "PBIQG-STR-007", "FAIL")
     assert "Раздел 15." in result["message"]
 
 
@@ -1337,7 +1120,7 @@ def test_section_structure_aggregate_violations(tmp_path):
         notes="### Запрещённый подраздел",
     )
     result = check_primary_document_section_structure(tmp_path)
-    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert_result(result, "PBIQG-STR-007", "FAIL")
     sections = [f"Раздел {number}." for number in (1, 4, 7, 14, 15)]
     assert all(section in result["message"] for section in sections)
     positions = [result["message"].index(section) for section in sections]
@@ -1353,14 +1136,14 @@ def test_section_structure_preamble_not_content(tmp_path):
     )
     create_brief_with_subsections(tmp_path, section_bodies={4: body})
     result = check_primary_document_section_structure(tmp_path)
-    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert_result(result, "PBIQG-STR-007", "FAIL")
     assert "пустой обязательный H3 'Содержание'" in result["message"]
 
 
 def test_section_structure_missing_brief(tmp_path):
     """Отсутствующий документ при прямом вызове возвращает FAIL."""
 
-    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-008", "FAIL")
+    assert_result(check_primary_document_section_structure(tmp_path), "PBIQG-STR-007", "FAIL")
 
 
 def test_section_structure_missing_front_matter(tmp_path):
@@ -1368,7 +1151,7 @@ def test_section_structure_missing_front_matter(tmp_path):
 
     write_primary_document(tmp_path, VALID_H1)
     result = check_primary_document_section_structure(tmp_path)
-    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert_result(result, "PBIQG-STR-007", "FAIL")
     assert "Заголовок YAML" in result["message"]
 
 
@@ -1378,7 +1161,7 @@ def test_section_structure_parser_error(tmp_path, monkeypatch):
     create_brief_with_subsections(tmp_path)
     mock_markdown_parser_failure(monkeypatch)
     result = check_primary_document_section_structure(tmp_path)
-    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert_result(result, "PBIQG-STR-007", "FAIL")
     assert "Simulated parser failure" in result["message"]
 
 
@@ -1387,8 +1170,8 @@ def test_section_structure_missing_h2(tmp_path):
 
     create_primary_document(tmp_path, "\n\n".join([VALID_H1, REQUIRED_H2[0], valid_area_body()]))
     result = check_primary_document_section_structure(tmp_path)
-    assert_result(result, "PBIQG-STR-008", "FAIL")
-    assert "STR-006" in result["message"]
+    assert_result(result, "PBIQG-STR-007", "FAIL")
+    assert "STR-005" in result["message"]
 
 
 def test_section_structure_invalid_initial_status(tmp_path):
@@ -1396,15 +1179,14 @@ def test_section_structure_invalid_initial_status(tmp_path):
 
     create_brief_with_subsections(tmp_path, section_bodies={4: valid_area_body("INVALID")})
     result = check_primary_document_section_structure(tmp_path)
-    assert_result(result, "PBIQG-STR-008", "FAIL")
+    assert_result(result, "PBIQG-STR-007", "FAIL")
     assert "Раздел 4." in result["message"]
-    assert "STR-007" in result["message"]
+    assert "STR-006" in result["message"]
 
 
-def test_all_eight_checks_on_one_brief(tmp_path):
-    """Подтверждает совместимость восьми проверок и неизменность исходного брифа."""
+def test_all_seven_checks_on_one_brief(tmp_path):
+    """Подтверждает совместимость семи проверок и неизменность исходного брифа."""
 
-    (tmp_path / "concept.md").write_text("# Концепция", encoding="utf-8")
     brief = create_brief_with_subsections(
         tmp_path,
         section_bodies={
@@ -1412,7 +1194,7 @@ def test_all_eight_checks_on_one_brief(tmp_path):
             7: valid_area_body("UNKNOWN", content=""),
             11: valid_area_body("UNANSWERED", content=""),
             14: valid_area_body("NOT_APPLICABLE").replace(
-                "- Интервью с сотрудником", "- [Дополнительный материал](concept.md)"
+                "- Интервью с сотрудником", "- [Источник](concept.md)"
             ),
         },
         notes="Свободные заметки",
@@ -1421,19 +1203,15 @@ def test_all_eight_checks_on_one_brief(tmp_path):
     checks = [
         (check_primary_document, "PBIQG-STR-001"),
         (check_primary_document_readable, "PBIQG-STR-002"),
-        (check_primary_document_markdown_parse, "PBIQG-STR-004"),
-        (check_supplementary_materials, "PBIQG-STR-003"),
-        (check_primary_document_title, "PBIQG-STR-005"),
-        (check_primary_document_sections, "PBIQG-STR-006"),
-        (check_primary_document_section_statuses, "PBIQG-STR-007"),
-        (check_primary_document_section_structure, "PBIQG-STR-008"),
+        (check_primary_document_markdown_parse, "PBIQG-STR-003"),
+        (check_primary_document_title, "PBIQG-STR-004"),
+        (check_primary_document_sections, "PBIQG-STR-005"),
+        (check_primary_document_section_statuses, "PBIQG-STR-006"),
+        (check_primary_document_section_structure, "PBIQG-STR-007"),
     ]
     for check, check_id in checks:
-        material_check = check_id == "PBIQG-STR-003"
         result = check(tmp_path)
-        assert_result(result, check_id, "PASS", material_check=material_check)
-        if material_check:
-            assert result["unavailable"] == []
+        assert_result(result, check_id, "PASS")
     assert brief.read_bytes() == original
 
 
@@ -1442,47 +1220,38 @@ def test_all_eight_checks_on_one_brief(tmp_path):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize(
-    ("check", "check_id", "material_check"),
+    ("check", "check_id"),
     [
-        (check_supplementary_materials, "PBIQG-STR-003", True),
-        (check_primary_document_markdown_parse, "PBIQG-STR-004", False),
-        (check_primary_document_title, "PBIQG-STR-005", False),
-        (check_primary_document_sections, "PBIQG-STR-006", False),
+        (check_primary_document_markdown_parse, "PBIQG-STR-003"),
+        (check_primary_document_title, "PBIQG-STR-004"),
+        (check_primary_document_sections, "PBIQG-STR-005"),
     ],
 )
-def test_dependent_checks_missing_brief(tmp_path, check, check_id, material_check):
+def test_dependent_checks_missing_brief(tmp_path, check, check_id):
     """Прямые вызовы проверок не выбрасывают исключение без файла."""
 
     result = check(tmp_path)
-    assert_result(result, check_id, "FAIL", material_check=material_check)
-    if material_check:
-        assert result["unavailable"] == []
+    assert_result(result, check_id, "FAIL")
 
 
-def test_all_six_checks_on_one_brief(tmp_path):
-    """Проверяет совместимость шести функций на одном неизменяемом брифе."""
+def test_all_five_checks_on_one_brief(tmp_path):
+    """Проверяет совместимость пяти функций на одном неизменяемом брифе."""
 
-    material = tmp_path / "concept.md"
-    material.write_text("# Концепция", encoding="utf-8")
     brief = create_primary_document(
         tmp_path,
-        "\n\n".join([VALID_H1, *REQUIRED_H2, "[Дополнительный материал](concept.md)"]),
+        "\n\n".join([VALID_H1, *REQUIRED_H2, "[Источник](concept.md)"]),
     )
     original = brief.read_bytes()
 
-    # STR-004 предшествует зависимым от выделения Markdown проверкам.
+    # STR-003 предшествует зависимым от выделения Markdown проверкам.
     checks = [
         (check_primary_document, "PBIQG-STR-001"),
         (check_primary_document_readable, "PBIQG-STR-002"),
-        (check_primary_document_markdown_parse, "PBIQG-STR-004"),
-        (check_supplementary_materials, "PBIQG-STR-003"),
-        (check_primary_document_title, "PBIQG-STR-005"),
-        (check_primary_document_sections, "PBIQG-STR-006"),
+        (check_primary_document_markdown_parse, "PBIQG-STR-003"),
+        (check_primary_document_title, "PBIQG-STR-004"),
+        (check_primary_document_sections, "PBIQG-STR-005"),
     ]
     for check, check_id in checks:
-        material_check = check_id == "PBIQG-STR-003"
         result = check(tmp_path)
-        assert_result(result, check_id, "PASS", material_check=material_check)
-        if material_check:
-            assert result["unavailable"] == []
+        assert_result(result, check_id, "PASS")
     assert brief.read_bytes() == original
