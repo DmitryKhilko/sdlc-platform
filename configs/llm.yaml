@@ -5,7 +5,31 @@ clients:
       unload_timeout_seconds: 30
       unload_poll_interval_seconds: 1
     compatibility:
-      verified_profiles: []
+      verified_profiles:
+        - ollama_version: "0.40.23"
+          model: "qwen3.5:4b"
+          digest: "d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04"
+          runner: "llamacpp"
+          context_window: 16384
+          max_output_tokens: 4096
+          think: false
+          evidence: "OLLAMA-04023-LLAMACPP-20261225-QWEN35-4B"
+        - ollama_version: "0.40.23"
+          model: "qwen3.5:9b"
+          digest: "56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90"
+          runner: "llamacpp"
+          context_window: 8192
+          max_output_tokens: 4096
+          think: false
+          evidence: "OLLAMA-04023-LLAMACPP-20261225-QWEN35-9B"
+        - ollama_version: "0.40.23"
+          model: "gemma4:12b"
+          digest: "6114515d63c17436a7c0417d82820ac65ad643e2806c5a3c89cb62846436ed0b"
+          runner: "llamacpp"
+          context_window: 8192
+          max_output_tokens: 4096
+          think: false
+          evidence: "OLLAMA-04023-LLAMACPP-20261225-GEMMA4-12B"
     models:
       "qwen3.5:4b":
         timeout_seconds: 900
