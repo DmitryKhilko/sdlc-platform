@@ -11,6 +11,7 @@ from time import monotonic
 from unittest.mock import patch
 
 import pytest
+import yaml
 
 from sdlc_platform.llm import LLMError, LLMRequest
 from sdlc_platform.llm import ollama_client as api
@@ -28,13 +29,17 @@ OK = dict(model=MODEL, done=True, done_reason="stop", prompt_eval_count=12288,
 ORDER = ["tags", "ps", "version", "show", "chat", "ps"]
 
 
+OBSERVE = api.OllamaClient._observe
+
+
 @pytest.fixture
-def server(monkeypatch):
+def server(monkeypatch, tmp_path):
     """Обслуживает очередь ответов, записывает фактические запросы."""
     calls = []
-    replies = [BUSY, EMPTY, {"version": "stub"},
-               {"capabilities": ["completion"], "model_info": {"general.architecture": "x",
-                                                               "x.context_length": 16384}}, OK, EMPTY]
+    replies = [BUSY, EMPTY, {"version": "0.0.1"},
+               {"details": {"runner": "llamacpp"}, "capabilities": ["completion"],
+                "model_info": {"general.architecture": "x",
+                               "x.context_length": 16384}}, OK, EMPTY]
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -54,8 +59,15 @@ def server(monkeypatch):
 
         do_POST = do_GET
 
-    monkeypatch.setattr(api, "_VERIFIED", {("stub", MODEL, TAG["digest"])})
-    p = load_profile(ROOT / "configs/llm.yaml", ROOT / "configs/pbiqg.yaml")
+    config = yaml.safe_load((ROOT / "configs/llm.yaml").read_text())
+    config["clients"]["ollama"]["compatibility"]["verified_profiles"] = [
+        dict(model=MODEL, digest=TAG["digest"], runner="llamacpp", ollama_version="0.0.1",
+             context_window=16384, max_output_tokens=4096, think=False, evidence="test")
+    ]
+    path = tmp_path / "config"
+    path.write_text(yaml.safe_dump(config))
+    p = load_profile(path, ROOT / "configs/pbiqg.yaml")
+    monkeypatch.setattr(api.OllamaClient, "_observe", lambda *args: 16384)
     with HTTPServer(("127.0.0.1", 0), Handler) as http:
         worker = Thread(target=http.serve_forever, args=(0.005,))
         worker.start()
@@ -210,3 +222,106 @@ def test_u10_duration(server, monkeypatch):
 
     monkeypatch.setattr(client, "_exchange", timed)
     assert client.generate(REQUEST).elapsed_seconds == 2.5
+
+
+@pytest.mark.parametrize("tokens,size,prefix,code", [
+    (10027, 2048, "", "CONTEXT_LIMIT"), (10027, 2048, "llama-server chat error: ", "CONTEXT_LIMIT"),
+    (10028, 2048, "", "CONTEXT_LIMIT"), (42, 32, "llama-server completion error: ", "CONTEXT_LIMIT"),
+    (42, 32, "secret ", "LLM_ERROR"), (10, 32, "", "LLM_ERROR"),
+])
+def test_i06(server, tokens, size, prefix, code):
+    """Ошибки из журнала и обёртки релиза распознаются только целиком."""
+    client, replies, calls = server
+    replies[4] = (500, {"error": f"{prefix}request ({tokens} tokens) exceeds the available context size "
+                                 f"({size} tokens), try increasing it"})
+    failure(client, code)
+    assert not replies
+
+
+@pytest.mark.parametrize("size,planned,incoming,code", [
+    (None, 16384, 12, "CONTEXT_UNVERIFIED"), (8192, None, 12, "CONTEXT_UNVERIFIED"),
+    (32768, None, 12, "CONTEXT_UNVERIFIED"), (32768, 32768, 12289, "CONTEXT_LIMIT"),
+    (32768, 32768, 12288, None),
+])
+def test_k04_window(server, size, planned, incoming, code):
+    """Большое подтверждённое окно не расширяет бюджет."""
+    client, replies, calls = server
+    replies[3]["model_info"]["x.context_length"] = 262144
+    if planned:
+        replies[3]["serving_context_length"] = planned
+    replies[4] = dict(OK, prompt_eval_count=incoming)
+    client._observe = lambda *args: size
+    if code:
+        failure(client, code)
+    else:
+        assert client.generate(REQUEST).input_tokens == incoming
+
+
+@pytest.mark.parametrize("change", [{}, {"runner": "other"}, {"digest": "b"*64}, {"context_length": None}])
+def test_ps_identity(server, change):
+    """Снимок должен принадлежать выбранному процессу."""
+    client, replies, calls = server
+    client.maximum, client.planned = 262144, None
+    replies[:] = [dict(models=[dict(TAG, runner="llamacpp", context_length=16384) | change])]
+    args = (client, api.Event(), monotonic() + 2, TAG["digest"], "llamacpp")
+    if change:
+        with pytest.raises(LLMError) as caught:
+            OBSERVE(*args)
+        assert caught.value.code == "CONTEXT_UNVERIFIED"
+    else:
+        assert OBSERVE(*args) == 16384
+
+
+@pytest.mark.parametrize("key,value", [
+    ("verified_profiles", ()), ("context_window", 8192), ("max_output_tokens", 2048),
+    ("think", True), ("runner", "other"), ("digest", "b"*64), ("version", "0.0.2"),
+    ("model", "other:4b"),
+])
+def test_k05_admission(server, key, value):
+    """Изменение идентичности или профиля блокирует отправку."""
+    client, replies, calls = server
+    if key == "runner":
+        replies[3]["details"][key] = value
+    elif key == "digest":
+        replies[0] = dict(models=[dict(TAG, digest=value)])
+    elif key == "version":
+        replies[2][key] = value
+    elif key == "model":
+        replies[0] = dict(models=[dict(TAG, name=value)])
+        client.profile = replace(client.profile, model=value)
+        with pytest.raises(LLMError, match="не проверены"):
+            client.generate(REQUEST)
+        assert len(calls) == 4
+        return
+    else:
+        client.profile = replace(client.profile, **{key: value})
+    failure(client, "CONTEXT_UNVERIFIED")
+    assert len(calls) == 4
+
+
+def test_transport_overflow(server):
+    """Даже ошибка создания транспорта остаётся техническим отказом."""
+    client, *_ = server
+    with patch.object(api, "HTTPConnection", side_effect=OverflowError):
+        failure(client, "LLM_ERROR")
+
+
+def test_k04_during_chat(server, monkeypatch):
+    """Снимок получен во время единственного chat, до запроса очистки."""
+    client, replies, calls = server
+    monkeypatch.setattr(api.OllamaClient, "_observe", OBSERVE)
+    replies.insert(4, dict(models=[dict(TAG, context_length=16384, runner="llamacpp")]))
+    original = client._exchange
+    sampled = api.Event()
+
+    def exchange(path, body, deadline):
+        if path == "chat":
+            assert sampled.wait(3)
+        result = original(path, body, deadline)
+        if path == "ps" and len(calls) == 5:
+            sampled.set()
+        return result
+
+    monkeypatch.setattr(client, "_exchange", exchange)
+    assert client.generate(REQUEST).input_tokens == 12288
+    assert [item[0] for item in calls[-3:]] == ["/api/ps", "/api/chat", "/api/ps"]

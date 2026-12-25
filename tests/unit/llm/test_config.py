@@ -69,3 +69,41 @@ def test_u04_u05_u06_values(tmp_path, field, value):
         create_client(path, CHOICE)
     assert caught.value.code == "CONFIG_ERROR"
     assert "secret" not in str(caught.value)
+
+
+@pytest.mark.parametrize("key", ["timeout_seconds", "unload_timeout_seconds", "unload_poll_interval_seconds"])
+@pytest.mark.parametrize("value", [10**400, 10**12, float("inf")])
+def test_timeout_range(key, value):
+    """Непредставимые интервалы отклоняются при создании профиля."""
+    from dataclasses import replace
+
+    with pytest.raises(LLMError) as caught:
+        replace(load_profile(CONFIG, CHOICE), **{key: value})
+    assert caught.value.code == "CONFIG_ERROR"
+
+
+@pytest.mark.parametrize("key,value", [
+    ("runner", "*"), ("runner", None), ("digest", "a"*63), ("ollama_version", "latest"),
+    ("model", "unknown:4b"), ("context_window", 8192), ("max_output_tokens", True),
+    ("think", 0), ("evidence", ""), ("extra", 1), ("duplicate", True), ("list", {}),
+])
+def test_verification_yaml(tmp_path, key, value):
+    """Ошибки списка допуска блокируют фабрику."""
+    data = yaml.safe_load(CONFIG.read_text())
+    row = dict(model="qwen3.5:4b", digest="a"*64, runner="llamacpp", ollama_version="0.0.1",
+               context_window=16384, max_output_tokens=4096, think=False, evidence="test")
+    rows = [row]
+    if key == "duplicate":
+        rows.append(dict(row, evidence="other"))
+    elif key == "list":
+        rows = value
+    elif value is None:
+        del row[key]
+    else:
+        row[key] = value
+    data["clients"]["ollama"]["compatibility"]["verified_profiles"] = rows
+    path = tmp_path / "config"
+    path.write_text(yaml.safe_dump(data))
+    with pytest.raises(LLMError) as caught:
+        create_client(path, CHOICE)
+    assert caught.value.code == "CONFIG_ERROR"

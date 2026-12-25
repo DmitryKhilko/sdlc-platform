@@ -5,15 +5,18 @@ import re
 import socket
 from contextlib import suppress
 from http.client import HTTPConnection, HTTPException, RemoteDisconnected
-from threading import Timer
+from threading import Event, Timer
+from concurrent.futures import ThreadPoolExecutor
 from time import monotonic, sleep
 from urllib.parse import urlsplit
 
 from .client import LLMError, LLMRequest, LLMResponse
 from .config import Profile
 
-# Только после проверки исходников конкретного релиза и испытаний в VM.
-_VERIFIED: frozenset[tuple[str, str, str]] = frozenset()
+_OVERFLOW = re.compile(
+    r"(?:llama-server (?:chat|completion) error: )?request \(([1-9][0-9]{0,18}) tokens\) "
+    r"exceeds the available context size \(([1-9][0-9]{0,18}) tokens\), try increasing it"
+)
 
 
 def _object(pairs: list) -> dict:
@@ -55,9 +58,10 @@ class OllamaClient:
         url = urlsplit(self.profile.base_url)
         if deadline is None:
             deadline = monotonic() + self.profile.timeout_seconds
-        conn = HTTPConnection(url.hostname, url.port or 80, timeout=deadline - monotonic())
+        conn = None
         timer = None
         try:
+            conn = HTTPConnection(url.hostname, url.port or 80)
             payload = None if body is None else json.dumps(body, ensure_ascii=False, allow_nan=False).encode()
             start = monotonic()
             conn.timeout = deadline - start
@@ -80,12 +84,14 @@ class OllamaClient:
             if isinstance(error, HTTPException) and not isinstance(error, RemoteDisconnected):
                 raise self._invalid() from None
             raise self._error("LLM_UNAVAILABLE", "Нет соединения с Ollama.") from None
-        except (TypeError, ValueError, OverflowError, RecursionError):
+        except (TypeError, ValueError, OverflowError, RuntimeError):
             raise self._error("LLM_ERROR", "Невозможно отправить запрос.") from None
         finally:
             if timer:
                 timer.cancel()
-            conn.close()
+            if conn:
+                with suppress(OSError):
+                    conn.close()
 
         try:
             data = json.loads(raw.decode(), object_pairs_hook=_object, parse_constant=_reject_constant)
@@ -97,10 +103,10 @@ class OllamaClient:
             reason = data["error"]
             if not isinstance(reason, str):
                 raise self._invalid()
-            if path == "chat" and re.search(
-                r"input length exceeds|input too long|exceeds (?:the )?(?:available )?context length|context window exceeded",
-                reason, re.I
-            ):
+            match = _OVERFLOW.fullmatch(reason)
+            if path == "chat" and match and int(match[1]) >= int(match[2]):
+                raise self._error("CONTEXT_LIMIT", f"Вход содержит {match[1]} токенов при окне {match[2]}.")
+            if path == "chat" and reason == "input length exceeds context length":
                 raise self._error("CONTEXT_LIMIT", "Сервер отклонил превышение контекста.")
             if "does not support" in reason.lower():
                 raise self._error("UNSUPPORTED_MODEL", "Модель не поддерживает требуемую возможность.")
@@ -125,7 +131,7 @@ class OllamaClient:
         return items
 
     # Локальность и совместимость
-    def _preflight(self) -> tuple[str, str]:
+    def _preflight(self) -> tuple[str, str, str]:
         """Проверяет установку, формат весов, доступный контекст и свободную память."""
         p = self.profile
         matches = [m for m in self._models("tags") if m["name"] == p.model]
@@ -142,22 +148,69 @@ class OllamaClient:
         version = self._api("version").get("version")
         if not isinstance(version, str) or not re.fullmatch(r"[a-zA-Z0-9.+_-]+", version):
             raise self._error("UNSUPPORTED_CLIENT", "Не удалось установить версию Ollama.")
-        show = self._api("show", {"model": p.model})
+        show = self._api("show", {"model": p.model, "options": {"num_ctx": p.context_window}})
         info, caps = show.get("model_info"), show.get("capabilities")
         if not isinstance(info, dict) or not isinstance(caps, list) or "completion" not in caps:
             raise unsupported
         arch = info.get("general.architecture")
         limit = info.get(f"{arch}.context_length")
-        serving = show.get("serving_context_length", p.context_window)
-        if type(serving) is not int or serving < p.context_window:
-            raise self._error("CONTEXT_UNVERIFIED", "Контекст сервера меньше требуемого.")
         if not isinstance(arch, str) or not arch or type(limit) is not int or limit < p.context_window:
             raise self._error("CONTEXT_UNVERIFIED", "Размер контекста модели не подтверждён.")
-        return version, digest
+        self.maximum = limit
+        self.planned = show.get("serving_context_length")
+        if "serving_context_length" in show and (
+            type(self.planned) is not int or not p.context_window <= self.planned <= limit
+        ):
+            raise self._error("CONTEXT_UNVERIFIED", "Планируемое окно сервера не соответствует профилю.")
+        details = show.get("details")
+        runner = details.get("runner", "") if isinstance(details, dict) else None
+        if not isinstance(runner, str) or (runner and not re.fullmatch("[a-z0-9][a-z0-9_-]*", runner)):
+            raise self._error("CONTEXT_UNVERIFIED", "Не определён исполнитель модели.")
+        return version, digest, runner
 
-    def _verify(self, version: str, digest: str) -> None:
-        if (version, self.profile.model, digest) not in _VERIFIED:
-            raise self._error("CONTEXT_UNVERIFIED", "Версия и модель не проверены на усечение и сдвиг.")
+    def _verify(self, version: str, digest: str, runner: str) -> str:
+        """Допускает только проверенную конфигурацию до отправки данных."""
+        for v in self.profile.verified_profiles:
+            if (v.matches(self.profile) and (v.ollama_version, v.digest, v.manifest_runner)
+                    == (version, digest, runner)):
+                return v.runner
+        raise self._error("CONTEXT_UNVERIFIED", "Версия и модель не проверены на усечение и сдвиг.")
+
+    def _observe(self, stop: Event, deadline: float, digest: str, runner: str) -> int | None:
+        """Снимает один снимок загруженной модели до автоматической выгрузки."""
+        while not stop.wait(0.25) and monotonic() < deadline:
+            loaded = self._models("ps", min(deadline, monotonic() + self.profile.unload_timeout_seconds))
+            if not loaded:
+                continue
+            item = loaded[0]
+            size = item.get("context_length")
+            if (len(loaded) == 1 and item["name"] == self.profile.model and item.get("digest") == digest
+                    and item.get("runner") == runner and type(size) is int and 0 < size <= self.maximum
+                    and (self.planned is None or self.planned == size)):
+                return size
+            raise self._error("CONTEXT_UNVERIFIED", "Не совпадают параметры загруженной модели.")
+        return None
+
+    def _chat(self, body, digest, runner):
+        """Завершает наблюдение до очистки даже при отказе HTTP."""
+        deadline = monotonic() + self.profile.timeout_seconds
+        stop = Event()
+        try:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                observation = pool.submit(self._observe, stop, deadline, digest, runner)
+                try:
+                    result = self._exchange("chat", body, deadline)
+                finally:
+                    stop.set()
+                    try:
+                        self.observed = observation.result()
+                    except LLMError as error:
+                        self.observation_error = error
+                if self.observation_error:
+                    raise self.observation_error
+                return result
+        except (RuntimeError, OverflowError, OSError):
+            raise self._error("LLM_ERROR", "Не удалось измерить контекст.") from None
 
     # Контекст и завершение
     def _result(self, data: dict, elapsed: float) -> LLMResponse:
@@ -175,12 +228,15 @@ class OllamaClient:
         if data.get("done") is not True or data.get("done_reason") != "stop" or not isinstance(msg.get("content"), str):
             raise self._invalid()
         incoming, outgoing = data.get("prompt_eval_count"), data.get("eval_count")
-        actual = data.get("context_length", p.context_window)
+        actual = self.observed
         if (any(type(n) is not int or n < 0 for n in (incoming, outgoing, actual))
-                or not incoming or actual != p.context_window):
+                or not incoming or actual < p.context_window
+                or (actual > p.context_window and self.planned != actual)
+                or ("context_length" in data and (type(data["context_length"]) is not int
+                                                  or data["context_length"] != actual))):
             raise self._error("CONTEXT_UNVERIFIED", "Нет достоверных метрик контекста.")
-        if (incoming > actual - p.max_output_tokens or outgoing >= p.max_output_tokens
-                or incoming + outgoing > actual):
+        if (incoming > p.context_window - p.max_output_tokens or outgoing >= p.max_output_tokens
+                or incoming + outgoing > p.context_window):
             raise limit
         return LLMResponse("ollama", p.model, msg["content"], incoming, outgoing, elapsed)
 
@@ -209,7 +265,11 @@ class OllamaClient:
     def generate(self, request: LLMRequest) -> LLMResponse:
         """Проводит одну генерацию и сохраняет первичный отказ при сбое очистки."""
         p = self.profile
-        self._verify(*self._preflight())
+        self.unloaded = False
+        self.observation_error = None
+        self.observed = None
+        version, digest, runner = self._preflight()
+        runner = self._verify(version, digest, runner)
         body = {
             "model": p.model, "stream": False, "format": request.response_schema,
             "messages": [{"role": "system", "content": request.system_prompt},
@@ -220,12 +280,13 @@ class OllamaClient:
         }
         primary = None
         try:
-            data, elapsed = self._exchange("chat", body, None)
+            data, elapsed = self._chat(body, digest, runner)
             result = self._result(data, elapsed)
         except LLMError as error:
             primary = error
         try:
             self._cleanup()
+            self.unloaded = primary is None or primary.code not in {"TIMEOUT", "LLM_UNAVAILABLE"}
         except LLMError as cleanup:
             if primary is None:
                 raise

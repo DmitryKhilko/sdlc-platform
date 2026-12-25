@@ -2,7 +2,8 @@
 
 import math
 import re
-from dataclasses import dataclass
+from threading import TIMEOUT_MAX
+from dataclasses import dataclass, replace
 from ipaddress import ip_address
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -77,6 +78,64 @@ def _endpoint(url: str) -> None:
 
 
 @dataclass(frozen=True)
+class Verification:
+    """Свидетельство проверки конкретного сочетания сервера, весов и параметров."""
+
+    ollama_version: str
+    model: str
+    digest: str
+    runner: str
+    context_window: int
+    max_output_tokens: int
+    think: bool
+    evidence: str
+    manifest_runner: str
+
+    def matches(self, profile: "Profile") -> bool:
+        """Не переносит допуск на изменённый профиль."""
+        return (self.model, self.context_window, self.max_output_tokens, self.think) == (
+            profile.model, profile.context_window, profile.max_output_tokens, profile.think
+        )
+
+
+def _verified(config: dict, profiles: dict) -> tuple[Verification, ...]:
+    """Проверяет все записи, включая неактивные модели."""
+    path = "clients.ollama.compatibility"
+    _fields(config, path, "verified_profiles")
+    rows = config["verified_profiles"]
+    if type(rows) is not list:
+        raise _invalid(path)
+    result = {}
+    for index, row in enumerate(rows):
+        field = f"{path}.verified_profiles[{index}]"
+        names = "ollama_version model digest runner context_window max_output_tokens think evidence"
+        if isinstance(row, dict) and "manifest_runner" in row:
+            names += " manifest_runner"
+        _fields(row, field, names)
+        for name, pattern in (
+            ("ollama_version", r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][a-zA-Z0-9][a-zA-Z0-9.-]*)?"),
+            ("digest", "[a-f0-9]{64}"),
+            ("runner", "[a-z0-9][a-z0-9_-]*"),
+            ("evidence", "[a-zA-Z0-9][a-zA-Z0-9_./:#-]*"),
+        ):
+            if not isinstance(row[name], str) or not re.fullmatch(pattern, row[name]):
+                raise _invalid(f"{field}.{name}")
+        manifest = row.get("manifest_runner", row["runner"])
+        if not isinstance(manifest, str) or (manifest and not re.fullmatch("[a-z0-9][a-z0-9_-]*", manifest)):
+            raise _invalid(field)
+        item = Verification(**(row | {"manifest_runner": manifest}))
+        if (not isinstance(item.model, str) or item.model not in profiles
+                or type(item.context_window) is not int or type(item.max_output_tokens) is not int
+                or type(item.think) is not bool or not item.matches(profiles[item.model])):
+            raise _invalid(field)
+        key = item.ollama_version, item.model, item.digest, item.manifest_runner
+        if key in result:
+            raise _invalid(field)
+        result[key] = item
+    return tuple(result.values())
+
+
+@dataclass(frozen=True)
 class Profile:
     """Полный профиль одной локальной модели."""
 
@@ -90,12 +149,13 @@ class Profile:
     max_output_tokens: int
     think: bool
     keep_alive: int
+    verified_profiles: tuple[Verification, ...] = ()
 
     def __post_init__(self) -> None:
         _endpoint(self.base_url)
         for key in ("unload_timeout_seconds", "unload_poll_interval_seconds"):
             value = getattr(self, key)
-            if not _number(value) or value <= 0:
+            if not _number(value) or not 0 < value <= TIMEOUT_MAX:
                 raise _invalid("clients.ollama.lifecycle." + key)
         if self.unload_poll_interval_seconds > self.unload_timeout_seconds:
             raise _invalid("clients.ollama.lifecycle.unload_poll_interval_seconds")
@@ -106,6 +166,8 @@ class Profile:
             value = getattr(self, key)
             if type(value) is not int or value <= 0:
                 raise _invalid(path + key)
+        if self.timeout_seconds > TIMEOUT_MAX:
+            raise _invalid(path + "timeout_seconds")
         if self.max_output_tokens >= self.context_window:
             raise _invalid(path + "max_output_tokens")
         if not _number(self.temperature) or self.temperature < 0:
@@ -134,7 +196,7 @@ def load_profile(config_path: Path, selection_path: Path) -> Profile:
         _fields(data, "config", "clients")
         _fields(data["clients"], "clients", "ollama")
         client = data["clients"]["ollama"]
-        _fields(client, "clients.ollama", "base_url lifecycle models")
+        _fields(client, "clients.ollama", "base_url lifecycle models compatibility")
         _fields(client["lifecycle"], "clients.ollama.lifecycle",
                 "unload_timeout_seconds unload_poll_interval_seconds")
         models = client["models"]
@@ -145,9 +207,10 @@ def load_profile(config_path: Path, selection_path: Path) -> Profile:
             _fields(settings, f"clients.ollama.models[{index}]",
                     "timeout_seconds temperature context_window max_output_tokens think keep_alive")
             profiles[name] = Profile(name, client["base_url"], **client["lifecycle"], **settings)
+        verified = _verified(client["compatibility"], profiles)
         if model not in profiles:
             raise LLMError("UNSUPPORTED_MODEL", "Для llm.active_model нет профиля.")
-        return profiles[model]
+        return replace(profiles[model], verified_profiles=verified)
     except LLMError as error:
         error.client, error.model = "ollama", model
         raise

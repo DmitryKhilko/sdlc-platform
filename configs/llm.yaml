@@ -4,6 +4,8 @@ clients:
     lifecycle:
       unload_timeout_seconds: 30
       unload_poll_interval_seconds: 1
+    compatibility:
+      verified_profiles: []
     models:
       "qwen3.5:4b":
         timeout_seconds: 900
