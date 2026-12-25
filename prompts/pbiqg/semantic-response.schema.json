@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["findings"],
+  "properties": {
+    "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}}
+  },
+  "$defs": {
+    "text": {"type": "string", "pattern": "\\S"},
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["criterion", "message", "impact", "evidence"],
+      "properties": {
+        "criterion": {
+          "type": "string",
+          "enum": [
+            "PRODUCT_UNCLEAR", "INFORMATION_GAP", "AMBIGUITY",
+            "CONTRADICTION", "SECTION_STATUS_MISMATCH", "SUMMARY_MISMATCH"
+          ]
+        },
+        "message": {"$ref": "#/$defs/text"},
+        "impact": {"$ref": "#/$defs/text"},
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/evidence"}
+        }
+      },
+      "if": {"properties": {"criterion": {"const": "CONTRADICTION"}}},
+      "then": {
+        "properties": {
+          "evidence": {
+            "contains": {"properties": {"kind": {"const": "TEXT"}}},
+            "minContains": 2
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_path", "location", "kind", "content"],
+      "properties": {
+        "source_path": {"type": "string", "const": "docs/requirements/business-context/product-brief.md"},
+        "location": {"$ref": "#/$defs/text"},
+        "kind": {"type": "string", "enum": ["TEXT", "MISSING_INFORMATION"]},
+        "content": {"$ref": "#/$defs/text"}
+      }
+    }
+  }
+}
