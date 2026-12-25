@@ -25,4 +25,5 @@ dev = [
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
-addopts = "-ra"
+addopts = "-ra -m \"not ollama\""
+markers = ["ollama: последовательные испытания локальных моделей в Ubuntu VM"]

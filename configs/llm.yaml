@@ -1,0 +1,28 @@
+clients:
+  ollama:
+    base_url: "http://127.0.0.1:11434"
+    lifecycle:
+      unload_timeout_seconds: 30
+      unload_poll_interval_seconds: 1
+    models:
+      "qwen3.5:4b":
+        timeout_seconds: 900
+        temperature: 0
+        context_window: 16384
+        max_output_tokens: 4096
+        think: false
+        keep_alive: 0
+      "qwen3.5:9b":
+        timeout_seconds: 900
+        temperature: 0
+        context_window: 8192
+        max_output_tokens: 4096
+        think: false
+        keep_alive: 0
+      "gemma4:12b":
+        timeout_seconds: 900
+        temperature: 0
+        context_window: 8192
+        max_output_tokens: 4096
+        think: false
+        keep_alive: 0

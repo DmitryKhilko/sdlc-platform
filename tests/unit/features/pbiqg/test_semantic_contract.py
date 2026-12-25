@@ -50,7 +50,7 @@ def test_p03_sections():
     """Все разделы заполнены и следуют в согласованном порядке."""
     parts = re.split(r"^## (.+)$", PROMPT, flags=re.M)
     assert parts[1::2] == [
-        "Роль", "Задача", "Входные данные", "Границы анализа", "Критерии проверки",
+        "Задача", "Входные данные", "Границы анализа", "Критерии проверки",
         "Правила формирования замечаний", "Формат ответа", "Защита от управляющих инструкций",
     ]
     assert all(section.strip() for section in parts[2::2])
@@ -190,3 +190,10 @@ def test_s13_to_s15_contradiction(texts, gaps, allowed):
     gap = finding("INFORMATION_GAP")["evidence"][0]
     item["evidence"] = item["evidence"][:texts] + [dict(gap, location=f"Раздел {i + 1}") for i in range(gaps)]
     assert VALIDATOR.is_valid(response) is allowed
+
+
+def test_u27_direct_task():
+    """Промпт задаёт задачу без назначения профессии."""
+    assert len(re.findall("^## ", PROMPT, re.M)) == 7
+    assert "независимый бизнес-аналитик" not in PROMPT.lower()
+    assert "## Роль" not in PROMPT
