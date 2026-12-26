@@ -154,7 +154,7 @@ def prepare(files, models, run):
     return clients
 
 
-def admit(client, info, hashes):
+def admit(client, info, hashes=None):
     """Связывает фактические данные сервера с зарегистрированным свидетельством."""
     info["admitted"] = False
     version, sha, manifest = client._preflight()
@@ -162,7 +162,8 @@ def admit(client, info, hashes):
     runner = client._verify(version, sha, manifest)
     record = next(v for v in client.profile.verified_profiles if v.matches(client.profile)
                   and (v.ollama_version, v.digest, v.manifest_runner) == (version, sha, manifest))
-    hashes["verified_profile"] = digest(json.dumps(asdict(record), sort_keys=True, allow_nan=False).encode())
+    if hashes is not None:
+        hashes["verified_profile"] = digest(json.dumps(asdict(record), sort_keys=True, allow_nan=False).encode())
     info.update(runner=runner, evidence=record.evidence, admitted=True)
 
 
@@ -200,10 +201,26 @@ def pair_record(model, case):
                 semantic_error=None, report_path=None, unloaded=None, message=None)
 
 
-def execute(pair, client, files, target):
+def confirm_identity(client, expected, pair, phase):
+    """Сверяет новый допуск с исходным, не меняя журнал модели."""
+    observed = {}
+    try:
+        admit(client, observed)
+    except Exception as exc:
+        if "digest" in observed:
+            pair["observed_identity"] = observed
+        if isinstance(exc, LLMError) and exc.code == "MODEL_BUSY":
+            pair["unloaded"] = False
+            raise Stop(f"{phase} в памяти обнаружена модель.") from None
+        raise Stop(f"{phase} не удалось подтвердить идентичность модели. " + reason(exc)) from None
+    if any(expected[key] != value for key, value in observed.items()):
+        pair["observed_identity"] = observed
+        raise Stop(f"{phase} изменилась идентичность модели или свидетельство допуска.")
+
+
+def execute(pair, client, files, target, expected):
     """Вызывает Gate один раз и архивирует исходные байты до удаления корней."""
-    if client._models("ps"):
-        raise Stop("Перед парой обнаружена загруженная модель.")
+    confirm_identity(client, expected, pair, "До Gate")
     with TemporaryDirectory() as tmp:
         product, system = Path(tmp) / "product", Path(tmp) / "platform"
         copies = {system / path: files[path] for path in COMMON}
@@ -239,6 +256,7 @@ def execute(pair, client, files, target):
             raise Stop(error["code"] + ". Выгрузка или отмена не подтверждена. Проверьте службу.")
         if not pair["unloaded"]:
             raise Stop("После Gate в памяти остаётся модель.")
+        confirm_identity(client, expected, pair, "После Gate")
         if error:
             pair.update(status="ERROR", message=error["code"])
             if error["code"] not in ("CONTEXT_LIMIT", "INVALID_RESPONSE"):
@@ -250,10 +268,12 @@ def execute(pair, client, files, target):
 def summary(run):
     """Строит сводку из журнала, включая ещё не начатые пары."""
     env = run["platform"]
-    lines = ["---", "id: " + run["summary_id"], "title: Испытания PBIQG", "type: benchmark-summary",
+    title = "Испытания " + run["run_id"]
+    lines = ["---", "id: " + run["summary_id"], "title: " + title, "type: benchmark-summary",
              "status: null", "summary: Технические результаты полного Gate.", "---", "",
-             "# Испытания " + run["run_id"], "", run["started_at"] + " · " + run["status"], "",
+             "# " + title, "", run["started_at"] + " · " + run["status"], "",
              run["reason"] or "", "",
+             "Серия непригодна для сравнения моделей." if run["status"] == "STOPPED" else "",
              "Чистая ревизия подтверждена." if run["clean_revision"] else
              "Полная воспроизводимость официального запуска не подтверждена.", f"Git {env['commit']}, изменения {env['dirty']}.",
              f"Python {env['python']}, {env['os']} {env['architecture']}, CPU {env['logical_cpus']}.",
@@ -337,7 +357,7 @@ def campaign(args):
             checkpoint(target, run)
             print(label, pair["started_at"], "начало", flush=True)
             try:
-                execute(pair, clients[pair["model"]], files, target)
+                execute(pair, clients[pair["model"]], files, target, run["models"][pair["model"]])
             except (Exception, KeyboardInterrupt) as exc:
                 pair.update(status="ERROR", message=reason(exc))
                 # При аварии Gate пустой ps сам по себе не подтверждает отмену.

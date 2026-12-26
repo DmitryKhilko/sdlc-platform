@@ -8,7 +8,7 @@ summary: >-
   Автоматические проверки прошли без реальных моделей. Приёмка в Ubuntu VM остаётся открытой.
 ---
 
-# PBIQG-SEM-001 — Инкремент 7.2
+# PBIQG-SEM-001 — Отчёт об исполнителе Benchmark 7.2
 
 [Задание](../../tasks/pbiqg/PBIQG-SEM-001-increment-07-benchmark-runner-task.md)
 сохранено в ветке `feature/pbiqg-benchmark-runner` вместе с реализацией и этим отчётом.

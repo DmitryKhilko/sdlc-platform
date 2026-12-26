@@ -29,7 +29,7 @@ def lab(tmp_path, monkeypatch):
     monkeypatch.setattr(b, "ROOT", tmp_path)
     monkeypatch.setattr(b, "monotonic", count(step=2).__next__)
     state = SimpleNamespace(root=tmp_path, config=tmp_path / b.CONFIG, results=tmp_path / b.BASE / "results",
-                            calls=[], ps=0, busy=None, missing=None, wrong=None, failures={})
+                            calls=[], checks=0, change_at=None, ps=0, busy=None, missing=None, wrong=None, failures={})
 
     def api(self, path, body=None, deadline=None):
         """Воспроизводит фактический протокол проверки установленного профиля."""
@@ -41,6 +41,11 @@ def lab(tmp_path, monkeypatch):
                 raise LLMError("LLM_UNAVAILABLE", "SECRET")
             return dict(models=[dict(name="busy")] if state.ps == state.busy else [])
         if path == "tags":
+            state.checks += 1
+            if state.checks == state.change_at:
+                state.wrong = state.change
+                if state.change == "api":
+                    raise LLMError("LLM_UNAVAILABLE", "SECRET")
             sha = "0" * 64 if state.wrong == "digest" else record.digest
             return dict(models=[dict(name=p.model, digest=sha)])
         if path == "version":
@@ -117,6 +122,7 @@ def test_admission(lab, wrong):
 def test_gate(lab, capsys, args, models, cases):
     """B01, B03–06, B11, B14. Полный путь от CLI до архива и сводки."""
     assert b.main(args) == 0
+    assert lab.checks == len(models) * (1 + 2 * len(cases))
     run = journal(lab)
     root = lab.results / run["run_id"]
     summary = (root / "summary.md").read_text()
@@ -171,9 +177,11 @@ def test_isolation(lab, monkeypatch):
     monkeypatch.setattr(b.gate, "run_product_brief_gate", inspect)
     args = ["--model", MODELS[1], "--case", "cb-01"]
     assert b.main(args) == 0
+    assert lab.checks == 3
     first = next(lab.results.iterdir())
     before = {p: p.read_bytes() for p in first.rglob("*") if p.is_file()}
     assert b.main(args) == 0 and len(list(lab.results.iterdir())) == 2
+    assert lab.checks == 6
     assert all(p.read_bytes() == data for p, data in before.items())
     assert sorted(reports) == sorted(p.read_bytes() for p in lab.results.rglob(b.REPORT_PATH.name))
     assert len(set(roots)) == 2 and all(not p.exists() for p in roots)
@@ -300,6 +308,7 @@ def test_progress(lab, monkeypatch):
     def observe(self, request):
         """Считывает уже сохранённый журнал до ответа."""
         run = journal(lab)
+        check_summary(lab, run)
         snapshots.append(run)
         return generate(self, request)
 
@@ -307,8 +316,60 @@ def test_progress(lab, monkeypatch):
     assert b.main(SINGLE) == 0
     before, = snapshots
     after = journal(lab)
+    check_summary(lab, after)
     assert before["pairs"][0]["status"] == before["status"] == "RUNNING"
     assert before["summary_id"] == after["summary_id"]
     assert before["inputs"]["effective"][MODELS[0]][str(b.SELECTION)] == b.digest(b.selection(MODELS[0]))
     summary = (lab.results / after["run_id"] / "summary.md").read_text()
     assert "| 1 | 1 | 1 | 0 | 0 | 2.0 | 2 |" in summary
+
+
+def check_summary(lab, run):
+    """C02. Сверяет заголовок и UUIDv7 на каждом этапе записи."""
+    summary = (lab.results / run["run_id"] / "summary.md").read_text()
+    meta = yaml.safe_load(summary.split("---", 2)[1])
+    assert meta["id"] == run["summary_id"] and UUID(meta["id"]).version == 7
+    assert [line for line in summary.splitlines() if line.startswith("# ")] == ["# " + meta["title"]]
+
+
+@pytest.mark.parametrize("change", ["digest", "version", "runner", "api"])
+@pytest.mark.parametrize("check", [3, 4], ids=["after-first", "before-second"])
+def test_identity(lab, change, check, monkeypatch):
+    """C01. Даже другой разрешённый digest останавливает серию."""
+    path = lab.root / b.LLM
+    config = yaml.safe_load(path.read_text())
+    records = config["clients"]["ollama"]["compatibility"]["verified_profiles"]
+    records.append(records[0] | dict(digest="0" * 64, evidence="OTHER-EVIDENCE"))
+    path.write_text(yaml.safe_dump(config))
+    lab.change_at, lab.change = check, change
+    reports = []
+    gate = b.gate.run_product_brief_gate
+
+    def capture(product, system):
+        """Сохраняет исходные байты до передачи управления исполнителю."""
+        result = gate(product, system)
+        reports.append((product / b.REPORT_PATH).read_bytes())
+        return result
+
+    monkeypatch.setattr(b.gate, "run_product_brief_gate", capture)
+    assert b.main(ONE) == 1
+    run = journal(lab)
+    assert run["status"] == "STOPPED" and "SECRET" not in json.dumps(run)
+    assert len(reports) == len(lab.calls) == 1
+    first = run["pairs"][0]
+    assert (lab.results / run["run_id"] / first["report_path"]).read_bytes() == reports[0]
+    assert first["unloaded"] is True
+    report = json.loads(reports[0])
+    assert (first["gate_status"], first["semantic_status"]) == (report["status"], report["semantic"]["status"])
+    index = check - 3
+    failed = run["pairs"][index]
+    assert failed["status"] == "ERROR" and failed["message"] == run["reason"]
+    assert all(p["status"] == "NOT_STARTED" for p in run["pairs"][index + 1:])
+    if index:
+        assert first["status"] == "COMPLETED" and failed["report_path"] is failed["elapsed_seconds"] is None
+    original = run["models"][MODELS[0]]
+    assert original["digest"] == records[0]["digest"] and original["ollama_version"] == "0.40.23"
+    if change == "digest":
+        assert failed["observed_identity"]["admitted"] is True
+        assert failed["observed_identity"]["evidence"] == "OTHER-EVIDENCE"
+        assert original["evidence"] == records[0]["evidence"]
