@@ -1,0 +1,18 @@
+client: ollama
+
+models:
+  - "qwen3.5:4b"
+  - "qwen3.5:9b"
+  - "gemma4:12b"
+
+cases:
+  - cb-01
+  - cb-02
+  - cb-03
+  - cb-04
+  - cb-05
+  - cb-06
+  - cb-07
+  - cb-08
+  - cb-09
+  - cb-10
