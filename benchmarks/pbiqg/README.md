@@ -24,7 +24,7 @@ summary: Ручная проверка структуры и план воспр
 ## Доступно сейчас
 
 Из корня платформы выполните проверку структуры без LLM и записи отчёта.
-Команда выводит обе зависимости отдельно для сверки с эталоном.
+Команда проверяет все семь статусов, итог STR и обе зависимости CB-06.
 
 ```bash
 uv sync --locked --group dev
@@ -42,14 +42,15 @@ for n in range(1, 11):
     assert statuses == expected, root.name
     assert r["status"] == ("FAIL" if n == 6 else "PASS"), root.name
     if n == 6:
-        print([c["blocked_by"] for c in r["checks"][5:]])
+        blockers = {c["check_id"]: c["blocked_by"] for c in r["checks"][5:]}
+        print(blockers)
+        assert blockers == {"PBIQG-STR-006": "PBIQG-STR-005", "PBIQG-STR-007": "PBIQG-STR-006"}
 PY
 ```
 
-**Открытое расхождение CB-06.** Эталон шага 7.1 требует PBIQG-STR-005 для обоих пропусков.
 По [контракту отчёта](../../docs/requirements/features/f-sdlc-pbiqg/report-specification.md)
-`blocked_by` указывает непосредственную зависимость. Фактически STR-006 ссылается на PBIQG-STR-005,
-STR-007 — на PBIQG-STR-006. Статусы совпали. Решение об уточнении эталона принимает владелец.
+поле `blocked_by` содержит идентификатор непосредственной блокирующей проверки.
+Для CB-06 у STR-006 ожидается `PBIQG-STR-005`, у STR-007 — `PBIQG-STR-006`.
 
 ## План шага 7.2
 
