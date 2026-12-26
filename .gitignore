@@ -21,3 +21,6 @@ venv/
 # OS
 .DS_Store
 Thumbs.db
+
+# Локальные результаты испытаний PBIQG
+/benchmarks/pbiqg/results/
